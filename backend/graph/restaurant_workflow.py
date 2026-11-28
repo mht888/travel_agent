@@ -36,8 +36,14 @@ from backend.agents.restaurant_agent import (
     build_restaurant_system_prompt,
     create_restaurant_agent,
 )
+from backend.graph.agent_tool_feedback import (
+    confirmed_empty_search,
+    successful_tool_payloads,
+    tool_issues,
+)
 from backend.graph.nodes import create_agent_node
 from backend.graph.restaurant_state import RestaurantSearchState
+from backend.schemas.agent_protocol import AgentIssue
 from backend.schemas.common import Money
 from backend.schemas.restaurant import Restaurant
 from backend.services.restaurant_assembly import restaurant_from_summary
@@ -130,15 +136,15 @@ def _restaurants_from_messages(
 
 def _tool_warnings(messages: Sequence[BaseMessage]) -> list[str]:
     """保留工具失败原因，方便上层判断这次推荐的可靠程度。"""
-    warnings: list[str] = []
-    for message in messages:
-        if not isinstance(message, ToolMessage):
-            continue
-        payload = _coerce_payload(message.artifact) or _coerce_payload(message.content)
-        if payload is not None and payload.get("ok") is False:
-            error = payload.get("error") or payload.get("message") or "未知错误"
-            warnings.append(f"{message.name or '检索工具'} 调用失败：{error}")
-    return warnings
+    return [f"{issue.tool} 调用失败：{issue.message}" for issue in tool_issues(messages)]
+
+
+def _confirmed_empty(messages: Sequence[BaseMessage]) -> bool:
+    return confirmed_empty_search(
+        successful_tool_payloads(
+            messages, _RESTAURANT_TOOL, action=_RESTAURANT_ACTION, poi_kind=_RESTAURANT_POI_KIND
+        )
+    )
 
 
 def _has_tool_result(messages: Sequence[BaseMessage]) -> bool:
@@ -158,11 +164,8 @@ def create_finalize_node():
         restaurants = _restaurants_from_messages(
             messages, city=state.get("city", "")
         )
-        if not restaurants:
-            warnings.append(
-                "Agent 没有成功调用 gaode_mcp（action=around_search, "
-                "poi_kind=restaurant），未获得结构化餐厅"
-            )
+        if not restaurants and not _confirmed_empty(messages):
+            warnings.append("餐厅搜索未获得可核验的餐厅结果")
 
         summary = _last_ai_summary(messages)
         if not summary:
@@ -218,6 +221,8 @@ class RestaurantSearchOutcome:
     summary: str
     source: Literal["agent", "unavailable"]
     warnings: list[str] = field(default_factory=list)
+    issues: list[AgentIssue] = field(default_factory=list)
+    confirmed_empty: bool = False
 
 
 async def run_restaurant_search(
@@ -307,6 +312,7 @@ async def run_restaurant_search(
     ]
     summary = final_state.get("restaurant_summary")
     warnings = list(final_state.get("warnings") or [])
+    messages = final_state["messages"]
     if not summary:
         summary = (
             f"已完成美食与餐厅分析，搜索到 {len(restaurants)} 家餐厅。"
@@ -319,6 +325,8 @@ async def run_restaurant_search(
         summary=summary,
         source="agent",
         warnings=warnings,
+        issues=tool_issues(messages),
+        confirmed_empty=_confirmed_empty(messages),
     )
 
 

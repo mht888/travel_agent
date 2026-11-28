@@ -32,8 +32,10 @@ from backend.agents.hotel_agent import (
     create_hotel_agent,
 )
 from backend.cache.pool_cache import SelectedAttraction
+from backend.graph.agent_tool_feedback import confirmed_empty_search, tool_issues
 from backend.graph.hotel_state import HotelSearchState
 from backend.graph.nodes import create_agent_node
+from backend.schemas.agent_protocol import DEFAULT_HOTEL_RADIUS_METERS, AgentIssue
 from backend.schemas.hotel import Hotel
 from backend.services.hotel_assembly import hotel_from_summary
 from backend.tools.gaode_mcp_tools import HotelSummary
@@ -48,7 +50,6 @@ _HOTEL_TOOL_NAMES = (
     "gaode_mcp",
     "mcp_web_search",
 )
-_DEFAULT_RADIUS = 2000
 _MAX_DESCRIPTION_CHARS = 80
 
 
@@ -193,6 +194,12 @@ def _hotels_from_messages(
     return list(hotels.values())
 
 
+def _confirmed_empty(messages: Sequence[BaseMessage]) -> bool:
+    return confirmed_empty_search(
+        _tool_payloads(messages, _HOTEL_TOOL, action=_HOTEL_ACTION, poi_kind=_HOTEL_POI_KIND)
+    )
+
+
 # ---------------------------- 收口节点 ----------------------------
 
 
@@ -201,11 +208,8 @@ def create_finalize_node():
         messages = state["messages"]
         warnings: list[str] = []
         hotels = _hotels_from_messages(messages, city=state.get("city", ""))
-        if not hotels:
-            warnings.append(
-                "Agent 没有成功调用 gaode_mcp（action=around_search, "
-                "poi_kind=hotel），未获得可用酒店"
-            )
+        if not hotels and not _confirmed_empty(messages):
+            warnings.append("酒店搜索未获得可核验的酒店结果")
 
         return {
             "hotels": [hotel.model_dump(mode="json") for hotel in hotels],
@@ -251,13 +255,15 @@ class HotelSearchOutcome:
     summary: str
     source: Literal["agent", "unavailable"]
     warnings: list[str] = field(default_factory=list)
+    issues: list[AgentIssue] = field(default_factory=list)
+    confirmed_empty: bool = False
 
 
 async def run_hotel_search(
     city: str,
     anchors: Sequence[dict[str, Any]],
     *,
-    radius_meters: int = _DEFAULT_RADIUS,
+    radius_meters: int = DEFAULT_HOTEL_RADIUS_METERS,
     agent: Runnable | None = None,
     tools: list[BaseTool] | None = None,
     tool_context: ToolContext | None = None,
@@ -338,6 +344,7 @@ async def run_hotel_search(
     ]
     summary = final_state.get("hotel_summary")
     warnings = list(final_state.get("warnings") or [])
+    messages = final_state["messages"]
     if not summary:
         summary = (
             f"已完成住宿区域分析，搜索到 {len(hotels)} 家酒店。"
@@ -350,6 +357,8 @@ async def run_hotel_search(
         summary=summary,
         source="agent",
         warnings=warnings,
+        issues=tool_issues(messages),
+        confirmed_empty=_confirmed_empty(messages),
     )
 
 

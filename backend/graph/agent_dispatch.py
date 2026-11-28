@@ -1,0 +1,213 @@
+"""子图协议适配与主图的回执校验、补跑决策。"""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from time import perf_counter
+from typing import TypeVar
+
+from httpx import TimeoutException
+from openai import APITimeoutError, RateLimitError
+from pydantic import BaseModel, ValidationError
+
+from backend.graph.hotel_workflow import HotelSearchOutcome
+from backend.graph.restaurant_workflow import RestaurantSearchOutcome
+from backend.graph.selection_workflow import SelectionOutcome
+from backend.schemas.agent_protocol import (
+    AgentIssue,
+    AgentReceipt,
+    AgentRequest,
+    AgentStatus,
+    AttractionRequest,
+    AttractionResult,
+    HotelRequest,
+    HotelResult,
+    RestaurantRequest,
+    RestaurantResult,
+    ResultT,
+)
+
+logger = logging.getLogger("backend.graph.itinerary_workflow")
+RequestT = TypeVar("RequestT", bound=AgentRequest)
+_RETRY_WINDOW_SECONDS = 300
+_RETRYABLE_CODES = {"timeout", "rate_limit", "mcp_unavailable", "upstream_bad_response"}
+
+
+def _identity(request: AgentRequest | AgentReceipt) -> tuple[str, str, int, str]:
+    return request.run_id, request.request_id, request.attempt, request.agent
+
+
+def make_receipt(
+    receipt_type: type[AgentReceipt[ResultT]],
+    request: AgentRequest,
+    status: AgentStatus,
+    *,
+    data: ResultT | None = None,
+    summary: str = "",
+    warnings: list[str] | None = None,
+    issues: list[AgentIssue] | None = None,
+) -> AgentReceipt[ResultT]:
+    return receipt_type(
+        run_id=request.run_id,
+        request_id=request.request_id,
+        attempt=request.attempt,
+        agent=request.agent,
+        status=status,
+        data=data,
+        summary=summary,
+        warnings=warnings or [],
+        issues=issues or [],
+    )
+
+
+def _outcome_receipt(
+    receipt_type: type[AgentReceipt[ResultT]],
+    request: AgentRequest,
+    *,
+    data: ResultT,
+    confirmed_empty: bool,
+    incomplete: bool,
+    outcome: SelectionOutcome | RestaurantSearchOutcome | HotelSearchOutcome,
+    warnings: list[str] | None = None,
+) -> AgentReceipt[ResultT]:
+    issues = outcome.issues
+    status: AgentStatus
+    if outcome.source == "unavailable":
+        status = "failed"
+        issues = [AgentIssue(code="agent_unavailable", message="Agent 或所需工具不可用")]
+    elif data.has_results():
+        status = "partial" if incomplete or issues else "success"
+    elif confirmed_empty and not issues:
+        status = "empty"
+    else:
+        status = "failed"
+        issues = issues or [AgentIssue(code="no_verified_result", message="未获得可核验的查询结果")]
+    return make_receipt(
+        receipt_type,
+        request,
+        status,
+        data=data if status != "failed" else None,
+        summary=outcome.summary,
+        warnings=[*outcome.warnings, *(warnings or [])],
+        issues=issues,
+    )
+
+
+async def request_attractions(
+    request: AttractionRequest, runner: Callable[..., Awaitable[SelectionOutcome]]
+) -> AgentReceipt[AttractionResult]:
+    outcome = await runner(
+        request.city,
+        request.interests,
+        notes=request.notes,
+        start_date=request.start_date,
+        top_k=request.top_k,
+    )
+    located = {item.id: item for item in outcome.attractions if item.location is not None}
+    missing = sum(item.location is None for item in outcome.attractions)
+    ranked = outcome.ranking is not None and bool(outcome.ranking.items)
+    return _outcome_receipt(
+        AgentReceipt[AttractionResult],
+        request,
+        data=AttractionResult(
+            ranking=outcome.ranking,
+            attractions=list(located.values()),
+            selection_id=outcome.selection_id,
+            reclassified_restaurants=outcome.restaurants,
+        ),
+        confirmed_empty=outcome.ranking is not None and not ranked,
+        incomplete=bool(missing or not located),
+        outcome=outcome,
+        warnings=[f"{missing} 个景点缺少坐标，未进入排程"] if missing else [],
+    )
+
+
+async def request_restaurants(
+    request: RestaurantRequest, runner: Callable[..., Awaitable[RestaurantSearchOutcome]]
+) -> AgentReceipt[RestaurantResult]:
+    outcome = await runner(
+        request.city, area=request.area, cuisines=request.cuisines,
+        budget=request.budget, notes=request.notes,
+    )
+    return _outcome_receipt(
+        AgentReceipt[RestaurantResult],
+        request,
+        data=RestaurantResult(restaurants=outcome.restaurants),
+        confirmed_empty=outcome.confirmed_empty,
+        incomplete=False,
+        outcome=outcome,
+    )
+
+
+async def request_hotels(
+    request: HotelRequest, runner: Callable[..., Awaitable[HotelSearchOutcome]]
+) -> AgentReceipt[HotelResult]:
+    if not request.anchors:
+        return make_receipt(
+            AgentReceipt[HotelResult],
+            request,
+            "skipped",
+            issues=[AgentIssue(code="missing_anchors", message="没有可定位的入选景点")],
+        )
+    outcome = await runner(
+        request.city,
+        [anchor.model_dump(mode="json") for anchor in request.anchors],
+        radius_meters=request.radius_meters,
+    )
+    return _outcome_receipt(
+        AgentReceipt[HotelResult],
+        request,
+        data=HotelResult(hotels=outcome.hotels),
+        confirmed_empty=outcome.confirmed_empty,
+        incomplete=False,
+        outcome=outcome,
+    )
+
+
+async def dispatch_agent(
+    request: RequestT,
+    receipt_type: type[AgentReceipt[ResultT]],
+    invoke: Callable[[RequestT], Awaitable[AgentReceipt[ResultT]]],
+) -> AgentReceipt[ResultT]:
+    """校验回执，明确的暂时性失败最多补跑一次。"""
+    started = perf_counter()
+
+    async def attempt(current: RequestT, timeout: float | None = None) -> AgentReceipt[ResultT]:
+        logger.info("run_id=%s request_id=%s attempt=%s agent=%s event=dispatch", *_identity(current))
+        try:
+            if timeout is None:
+                reply = await invoke(current)
+            else:
+                async with asyncio.timeout(timeout):
+                    reply = await invoke(current)
+            payload = reply.model_dump() if isinstance(reply, BaseModel) else reply
+            receipt = receipt_type.model_validate(payload)
+            if _identity(receipt) != _identity(current):
+                receipt = make_receipt(
+                    receipt_type, current, "failed",
+                    issues=[AgentIssue(code="invalid_receipt", message="回执与发出的请求不匹配")],
+                )
+        except Exception as exc:
+            if isinstance(exc, (TimeoutError, TimeoutException, APITimeoutError)):
+                issue = AgentIssue(code="timeout", message="子任务调用超时", retryable=True)
+            elif isinstance(exc, RateLimitError):
+                issue = AgentIssue(code="rate_limit", message="模型服务限流", retryable=True)
+            elif isinstance(exc, ValidationError):
+                issue = AgentIssue(code="invalid_receipt", message="子任务数据未通过协议校验")
+            else:
+                issue = AgentIssue(code="agent_failed", message=f"子任务异常（{type(exc).__name__}）")
+                logger.exception("run_id=%s request_id=%s attempt=%s agent=%s", *_identity(current))
+            receipt = make_receipt(receipt_type, current, "failed", issues=[issue])
+        logger.info(
+            "run_id=%s request_id=%s attempt=%s agent=%s status=%s issue_codes=%s",
+            *_identity(receipt), receipt.status, [issue.code for issue in receipt.issues],
+        )
+        return receipt
+
+    receipt = await attempt(request)
+    remaining = _RETRY_WINDOW_SECONDS - (perf_counter() - started)
+    if receipt.status == "failed" and request.attempt == 1 and remaining > 0 and any(
+        issue.retryable and issue.code in _RETRYABLE_CODES for issue in receipt.issues
+    ):
+        return await attempt(request.model_copy(update={"attempt": 2}), timeout=remaining)
+    return receipt

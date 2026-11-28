@@ -107,6 +107,54 @@ def test_flight_tool_is_available_by_name(monkeypatch) -> None:
     search.assert_awaited_once_with(FlightQuery.model_validate(query))
 
 
+@pytest.mark.parametrize(
+    "http_status,body_text,expected_status",
+    [(200, "V106\n¥\n254.5 起", "ok"), (200, "暂未开售", "not_on_sale"), (403, "", "blocked")],
+)
+def test_train_tool_is_available_by_name(monkeypatch, http_status, body_text, expected_status) -> None:
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from urllib.parse import parse_qs, urlsplit
+
+    import playwright.async_api
+
+    from backend.tools import train_web_tools
+
+    body = SimpleNamespace(inner_text=AsyncMock(return_value=body_text))
+    response = SimpleNamespace(ok=http_status == 200, status=http_status)
+    page = SimpleNamespace(set_viewport_size=AsyncMock(), locator=lambda _: body)
+
+    async def goto(url, **kwargs):
+        page.url = url
+        return response
+
+    page.goto = goto
+
+    @asynccontextmanager
+    async def open_page(**kwargs):
+        yield page
+
+    monkeypatch.setattr(train_web_tools, "open_browser_page", open_page)
+    monkeypatch.setattr(
+        playwright.async_api, "expect", lambda _: SimpleNamespace(to_have_text=AsyncMock()),
+    )
+
+    [train_tool] = build_tools(["search_trains_web"], _ctx())
+    query = {"origin": "深圳", "destination": "北京", "departure": "2026-11-29"}
+    result = asyncio.run(train_tool.ainvoke({"query": query}))
+
+    assert parse_qs(urlsplit(page.url).query) == {
+        "isStudentSearch": ["false"], "isOnlyGaotieDongche": ["false"],
+        "dep": ["深圳"], "fromPage": ["geo_main_search"], "arr": ["北京"],
+        "date": ["2026-11-29"], "bd_source": ["qunar_geo_search"],
+    }
+    assert result["status"] == expected_status
+    assert result["visible_text"] == body_text
+    assert result["source_url"] == page.url
+
+
 def test_prompt_tools_match_bound_tools() -> None:
     """关闭 MCP 后，提示词里的工具清单必须与真正 bind 的工具一致。"""
     ctx = _ctx(gaode_mcp_caller=object())

@@ -19,9 +19,24 @@ from backend.agents.planner_agent import (
 )
 from backend.cache.pool_cache import SelectedAttraction
 from backend.config import get_settings
-from backend.graph.hotel_workflow import HotelSearchOutcome, compact_anchors, run_hotel_search
-from backend.graph.restaurant_workflow import RestaurantSearchOutcome, run_restaurant_search
-from backend.graph.selection_workflow import SelectionOutcome, run_attraction_selection
+from backend.graph.agent_dispatch import (
+    dispatch_agent,
+    request_attractions,
+    request_hotels,
+    request_restaurants,
+)
+from backend.graph.hotel_workflow import compact_anchors, run_hotel_search
+from backend.graph.restaurant_workflow import run_restaurant_search
+from backend.graph.selection_workflow import run_attraction_selection
+from backend.schemas.agent_protocol import (
+    AgentReceipt,
+    AttractionRequest,
+    AttractionResult,
+    HotelRequest,
+    HotelResult,
+    RestaurantRequest,
+    RestaurantResult,
+)
 from backend.schemas.itinerary import Itinerary
 from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
@@ -43,14 +58,12 @@ T = TypeVar("T")
 class ItineraryWorkflowState(TypedDict, total=False):
     requirements: TripRequirements
     run_id: str
-    selection: SelectionOutcome
-    restaurants: RestaurantSearchOutcome | None
-    hotels: HotelSearchOutcome | None
+    selection: AgentReceipt[AttractionResult]
+    restaurants: AgentReceipt[RestaurantResult]
+    hotels: AgentReceipt[HotelResult]
     matrix: RouteMatrix | None
     weather: WeatherForecast | None
     draft: PlannerOutcome | None
-    selection_warnings: list[str]
-    restaurant_warnings: list[str]
     hotel_warnings: list[str]
     route_warnings: list[str]
     weather_warnings: list[str]
@@ -100,62 +113,61 @@ def build_itinerary_workflow(data: GaodeTripData):
     async def select(state: ItineraryWorkflowState) -> dict:
         trip = state["requirements"]
         top_k = min(RouteService.MAX_ATTRACTIONS, trip.duration_days * DAILY_LIMITS[trip.travel_style])
-        outcome, warnings = await _optional(
-            "景点初选",
-            run_attraction_selection(
-                trip.destination,
-                trip.interests or ["经典景点"],
-                notes=trip.notes,
-                start_date=trip.start_date,
-                top_k=top_k,
-            ),
+        request = AttractionRequest(
+            run_id=state["run_id"],
+            city=trip.destination,
+            interests=trip.interests or ["经典景点"],
+            notes=trip.notes,
+            start_date=trip.start_date,
+            top_k=top_k,
         )
-        if outcome is None:
-            outcome = SelectionOutcome(ranking=None, summary="", source="unavailable")
-        # 使用同一批有坐标的景点计算路线和排程。
-        located = {item.id: item for item in outcome.attractions if item.location is not None}
-        missing = sum(item.location is None for item in outcome.attractions)
-        outcome.attractions = list(located.values())
-        if missing:
-            warnings.append(f"{missing} 个景点缺少坐标，未进入排程")
-        return {"selection": outcome, "selection_warnings": warnings + outcome.warnings}
+        receipt = await dispatch_agent(
+            request, AgentReceipt[AttractionResult],
+            lambda current: request_attractions(current, run_attraction_selection),
+        )
+        return {"selection": receipt}
 
     async def restaurants(state: ItineraryWorkflowState) -> dict:
         trip = state["requirements"]
-        outcome, warnings = await _optional(
-            "餐厅搜索", run_restaurant_search(trip.destination, notes=trip.notes)
+        request = RestaurantRequest(
+            run_id=state["run_id"], city=trip.destination, notes=trip.notes,
         )
-        return {
-            "restaurants": outcome,
-            "restaurant_warnings": warnings + (outcome.warnings if outcome else []),
-        }
+        receipt = await dispatch_agent(
+            request, AgentReceipt[RestaurantResult],
+            lambda current: request_restaurants(current, run_restaurant_search),
+        )
+        return {"restaurants": receipt}
 
     async def hotels(state: ItineraryWorkflowState) -> dict:
-        selection = state["selection"]
-        ranked = {item.id: item for item in selection.ranking.items} if selection.ranking else {}
+        selection = state["selection"].data
+        ranked = (
+            {item.id: item for item in selection.ranking.items}
+            if selection and selection.ranking
+            else {}
+        )
         entries = [
             SelectedAttraction(
                 attraction=item.model_dump(mode="json"),
                 score=ranked[item.id].score if item.id in ranked else 0.0,
                 reason=ranked[item.id].reason if item.id in ranked else "",
             )
-            for item in selection.attractions
+            for item in (selection.attractions if selection else [])
         ]
         anchors, warnings = compact_anchors(entries)
-        if not anchors:
-            return {"hotels": None, "hotel_warnings": warnings}
-        outcome, errors = await _optional(
-            "酒店搜索", run_hotel_search(state["requirements"].destination, anchors)
+        request = HotelRequest(
+            run_id=state["run_id"], city=state["requirements"].destination, anchors=anchors,
         )
-        return {
-            "hotels": outcome,
-            "hotel_warnings": warnings + errors + (outcome.warnings if outcome else []),
-        }
+        receipt = await dispatch_agent(
+            request, AgentReceipt[HotelResult],
+            lambda current: request_hotels(current, run_hotel_search),
+        )
+        return {"hotels": receipt, "hotel_warnings": warnings}
 
     async def routes(state: ItineraryWorkflowState) -> dict:
-        attractions = state["selection"].attractions
-        if not attractions:
+        selection = state["selection"].data
+        if selection is None or not selection.attractions:
             return {"matrix": None}
+        attractions = selection.attractions
         matrix, warnings = await _optional(
             "交通矩阵查询", data.matrix(state["requirements"].destination, attractions)
         )
@@ -179,7 +191,8 @@ def build_itinerary_workflow(data: GaodeTripData):
 
     async def plan(state: ItineraryWorkflowState) -> dict:
         matrix = state["matrix"]
-        if matrix is None:
+        selection = state["selection"].data
+        if matrix is None or selection is None:
             return {"draft": None}
         settings = get_settings()
         fallback = RuleBasedItineraryPlanner()
@@ -190,7 +203,7 @@ def build_itinerary_workflow(data: GaodeTripData):
         )
         outcome = await planner.plan(
             requirements=state["requirements"],
-            candidates=state["selection"].attractions,
+            candidates=selection.attractions,
             matrix=matrix,
             weather=state["weather"],
         )
@@ -201,21 +214,36 @@ def build_itinerary_workflow(data: GaodeTripData):
         warnings = [
             warning
             for key in (
-                "selection_warnings", "restaurant_warnings", "hotel_warnings",
-                "route_warnings", "weather_warnings",
+                "hotel_warnings", "route_warnings", "weather_warnings",
             )
             for warning in state.get(key, [])
         ]
+        for label, receipt in (
+            ("景点初选", state["selection"]),
+            ("餐厅搜索", state["restaurants"]),
+            ("酒店搜索", state["hotels"]),
+        ):
+            warnings.extend(receipt.warnings)
+            warnings.extend(
+                f"{issue.tool} 调用失败：{issue.message}" if issue.tool else f"{label}：{issue.message}"
+                for issue in receipt.issues
+            )
+        warnings = list(dict.fromkeys(warnings))
         outcome, matrix = state["draft"], state["matrix"]
-        if outcome is None or matrix is None:
-            reason = state["selection"].summary or "景点或路线查询没有产出可用数据"
+        selection = state["selection"].data
+        candidates = selection.attractions if selection else []
+        if outcome is None or matrix is None or selection is None:
+            if selection and not candidates:
+                reason = "没有可定位的入选景点，无法排程"
+            else:
+                reason = state["selection"].summary if selection is None else ""
+                reason = reason or "景点或路线查询没有产出可用数据"
             itinerary = Itinerary(trip=trip, warnings=[*warnings, reason])
         else:
-            candidates = state["selection"].attractions
             itinerary = build_itinerary(trip, outcome.draft, candidates, matrix, require_routes=True)
-            restaurants = state["restaurants"]
+            restaurants = state["restaurants"].data
             candidates_for_meals = [
-                *state["selection"].restaurants,
+                *selection.reclassified_restaurants,
                 *(restaurants.restaurants if restaurants else []),
             ]
             await add_breakfast_and_dinner(
@@ -236,14 +264,14 @@ def build_itinerary_workflow(data: GaodeTripData):
             else:
                 itinerary.budget = budget.breakdown
                 itinerary.warnings.extend(budget.warnings)
-        hotels = state["hotels"]
+        hotels = state["hotels"].data
         if hotels is not None:
             scheduled_ids = {
                 item.attraction_id for day in itinerary.days for item in day.items
                 if item.attraction_id is not None
             }
             points = [
-                item.location for item in state["selection"].attractions
+                item.location for item in candidates
                 if item.id in scheduled_ids and item.location is not None
             ]
             itinerary.hotels = select_top_hotels(hotels.hotels, points)

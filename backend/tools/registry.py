@@ -123,6 +123,11 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         prompt_hint="用 KAYAK 香港站查指定航线和日期的单程或往返报价，返回来源与状态",
         enabled=lambda settings: bool(getattr(settings, "openai_api_key", None)),
     ),
+    "search_trains_web": ToolSpec(
+        name="search_trains_web",
+        group="train_web",
+        prompt_hint="用去哪儿查询指定出发地、到达地和乘车日期的火车票价，返回来源、状态和页面原文",
+    ),
     # 景点初选（web_place_extract_tools / rank_attraction_pool_tools）
     "extract_web_places": ToolSpec(
         name="extract_web_places",
@@ -292,6 +297,12 @@ def _build_flight_web(_ctx: ToolContext) -> list[BaseTool]:
     return [search_flights_web]
 
 
+def _build_train_web(_ctx: ToolContext) -> list[BaseTool]:
+    from backend.tools.train_web_tools import search_trains_web
+
+    return [search_trains_web]
+
+
 TOOL_GROUPS: dict[str, Callable[[ToolContext], list[BaseTool]]] = {
     "travel": _build_travel,
     "bocha": _build_bocha,
@@ -300,6 +311,7 @@ TOOL_GROUPS: dict[str, Callable[[ToolContext], list[BaseTool]]] = {
     "gaode_mcp": _build_gaode_mcp,
     "fx": _build_fx,
     "flight_web": _build_flight_web,
+    "train_web": _build_train_web,
 }
 
 

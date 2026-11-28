@@ -52,8 +52,10 @@ from backend.cache.pool_cache import (
     SelectedAttraction,
     WebSearchResultCache,
 )
+from backend.graph.agent_tool_feedback import tool_issues
 from backend.graph.nodes import create_agent_node
 from backend.graph.selection_state import AttractionSelectionState
+from backend.schemas.agent_protocol import AgentIssue
 from backend.schemas.attraction import Attraction, AttractionCategory
 from backend.schemas.ranking import AttractionRanking, RankingItem
 from backend.schemas.restaurant import Restaurant
@@ -320,6 +322,7 @@ class SelectionOutcome:
     selection_id: str | None = None
     warnings: list[str] = field(default_factory=list)
     restaurants: list[Restaurant] = field(default_factory=list)
+    issues: list[AgentIssue] = field(default_factory=list)
 
 
 async def run_attraction_selection(
@@ -429,6 +432,7 @@ async def run_attraction_selection(
     ]
     summary = final_state.get("selection_summary")
     warnings = list(final_state.get("warnings") or [])
+    issues = tool_issues(final_state["messages"])
 
     if ranking is None:
         return SelectionOutcome(
@@ -436,6 +440,7 @@ async def run_attraction_selection(
             summary="Agent 未产出可用排序，请重试或检查检索结果。",
             source="agent",
             warnings=warnings,
+            issues=issues,
         )
 
     if not summary:
@@ -461,6 +466,7 @@ async def run_attraction_selection(
         attractions=attractions,
         selection_id=selection_id,
         warnings=warnings,
+        issues=issues,
         restaurants=[
             Restaurant.model_validate(item) for item in final_state.get("restaurants", [])
         ],

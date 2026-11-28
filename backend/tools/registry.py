@@ -84,11 +84,25 @@ class ToolContext:
     gaode_mcp_caller: Any = None
     gaode_city: str | None = None
     gaode_compact_poi_results: bool = False
+    itinerary_session: Any = None
 
 
 # ---------------------------- 工具清单 ----------------------------
 
+_ITINERARY_LEAD_HINTS = {
+    "spawn_teammate": "启动专业队友并派发首个任务",
+    "send_message": "给同一个队友追加任务",
+    "wait_for_results": "等候任务回执或查看当前状态",
+    "query_trip_weather": "获取行程天气数据",
+    "build_route_matrix": "根据入选景点获取交通矩阵",
+    "assemble_itinerary": "把排程与可选餐厅、酒店结果组装为行程草稿",
+    "calculate_trip_budget": "预览指定行程草稿的预算",
+    "submit_itinerary": "校验并交付行程，汇总门票与预算",
+}
+
+
 TOOL_SPECS: dict[str, ToolSpec] = {
+    **{name: ToolSpec(name, "itinerary_lead", hint) for name, hint in _ITINERARY_LEAD_HINTS.items()},
     # 通用旅行工具（travel_tools）
     "search_attractions": ToolSpec(
         name="search_attractions",
@@ -184,6 +198,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
 # ---------------------------- Agent 工具画像 ----------------------------
 
 TOOL_PROFILES: dict[str, tuple[str, ...]] = {
+    "itinerary_lead": tuple(_ITINERARY_LEAD_HINTS),
     # 景点初选：网页检索 → 地点抽取 → 按兴趣排序
     "attraction_selection": (
         "mcp_web_search",
@@ -303,7 +318,14 @@ def _build_train_web(_ctx: ToolContext) -> list[BaseTool]:
     return [search_trains_web]
 
 
+def _build_itinerary_lead(ctx: ToolContext) -> list[BaseTool]:
+    from backend.tools.itinerary_lead_tools import build_itinerary_lead_tools
+
+    return build_itinerary_lead_tools(ctx.itinerary_session)
+
+
 TOOL_GROUPS: dict[str, Callable[[ToolContext], list[BaseTool]]] = {
+    "itinerary_lead": _build_itinerary_lead,
     "travel": _build_travel,
     "bocha": _build_bocha,
     "web_place_extract": _build_web_place_extract,
@@ -327,6 +349,8 @@ def get_tool_spec(name: str) -> ToolSpec:
 
 def _enabled_for(spec: ToolSpec, ctx: ToolContext) -> bool:
     """启用判断。显式注入 MCP caller 时跳过开关，方便离线测试。"""
+    if spec.group == "itinerary_lead":
+        return ctx.itinerary_session is not None
     settings = ctx.settings or get_settings()
     bocha_ready = _bocha_enabled(settings) or ctx.bocha_caller is not None
 

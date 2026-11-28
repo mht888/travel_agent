@@ -33,7 +33,7 @@ from backend.services.requirement_service import (
 )
 
 _TOKYO_SENTENCE = (
-    "帮我规划一次日本东京 5 日游，预算 1000 美元，"
+    "帮我规划一次从深圳出发的日本东京 5 日游，预算 1000 美元，"
     "喜欢美食、购物和文化景点，希望行程不要太紧凑"
 )
 
@@ -52,7 +52,7 @@ def _extract(
 
 @pytest.mark.parametrize("city", ["Chengdu", "成都", "成都市"])
 def test_chengdu_is_canonical_in_draft_and_requirements(city: str) -> None:
-    extraction = _extract(f"帮我规划{city} 3 日游")
+    extraction = _extract(f"帮我规划从深圳出发的{city} 3 日游")
 
     assert extraction.draft.destination == "成都"
     assert extraction.to_requirements().destination == "成都"
@@ -89,10 +89,11 @@ def test_reports_missing_fields_and_questions() -> None:
     assert extraction.is_ready is False
     assert extraction.missing_fields == [
         MissingField.DURATION_DAYS,
+        MissingField.ORIGIN,
         MissingField.START_DATE,
         MissingField.BUDGET,
     ]
-    assert len(extraction.clarifying_questions) == 3
+    assert len(extraction.clarifying_questions) == 4
 
 
 def test_budget_without_currency_defaults_to_usd_with_warning() -> None:
@@ -210,6 +211,7 @@ class _FakeClient:
 def _parsed_payload() -> SimpleNamespace:
     return SimpleNamespace(
         destination="Kyoto",
+        origin="深圳北站",
         duration_days=3,
         start_date="2027-04-01",
         travelers=2,
@@ -228,11 +230,12 @@ def test_llm_output_is_converted_and_validated() -> None:
         fallback=RuleBasedRequirementExtractor(),
     )
 
-    outcome = asyncio.run(agent.extract("帮我安排京都", today=date(2026, 1, 1)))
+    outcome = asyncio.run(agent.extract("从深圳北站出发，帮我安排京都", today=date(2026, 1, 1)))
     patch = outcome.patch
 
     assert outcome.source == "llm"
     assert patch.destination == "京都"
+    assert patch.origin == "深圳"
     assert patch.duration_days == 3
     assert patch.start_date == date(2027, 4, 1)
     assert patch.travelers == 2

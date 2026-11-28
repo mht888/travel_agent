@@ -35,11 +35,10 @@ from langchain_core.messages import (
 )
 from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
-from langgraph.prebuilt import ToolNode
 
 from backend.agents.fx_agent import build_system_prompt, create_fx_agent
 from backend.graph.fx_state import FXAgentState
-from backend.graph.nodes import create_agent_node
+from backend.graph.nodes import create_agent_node, create_tool_node
 from backend.providers.fx_provider import ExchangeRateProviderError
 from backend.services.fx_service import (
     FXService,
@@ -84,7 +83,7 @@ def build_fx_graph(
 
     graph = StateGraph(FXAgentState)
     graph.add_node("agent", create_agent_node(agent))
-    graph.add_node("tools", ToolNode(tools))
+    graph.add_node("tools", create_tool_node(tools))
     graph.add_edge(START, "agent")
     graph.add_conditional_edges(
         "agent",

@@ -62,7 +62,7 @@ def test_ticket_tool_prefers_official_body_and_falls_back(monkeypatch, official_
 
 def test_agent_only_executes_distinct_requested_visits_and_prices_per_traveler(monkeypatch):
     itinerary = Itinerary(
-        trip=TripRequirements(destination="成都", duration_days=1, travelers=2),
+        trip=TripRequirements(destination="成都", origin="深圳", duration_days=1, travelers=2),
         days=[ItineraryDay(day_index=1, items=[
             ItineraryItem(seq=1, type="attraction", name="博物馆", attraction_id="museum",
                           start_time=time(9), end_time=time(10)),

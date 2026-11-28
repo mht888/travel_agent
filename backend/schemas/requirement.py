@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, computed_field, field_validator
 
 from backend.schemas.common import ALLOWED_CURRENCIES, Money
 from backend.schemas.city import require_chinese_city_name
-from backend.schemas.trip import TravelStyle, TripRequirements
+from backend.schemas.trip import TravelStyle, TripOrigin, TripRequirements
 
 
 class MissingField(str, Enum):
@@ -27,6 +27,7 @@ class MissingField(str, Enum):
 
     DESTINATION = "destination"
     DURATION_DAYS = "duration_days"
+    ORIGIN = "origin"
     START_DATE = "start_date"
     BUDGET = "budget"
 
@@ -35,6 +36,7 @@ class TripRequirementDraft(BaseModel):
     """不完整的需求草稿。字段全部可空，但填了就必须合法（天数不能是 0，币种不能乱写）。"""
 
     destination: str | None = None
+    origin: TripOrigin | None = None
     duration_days: int | None = Field(None, ge=1, le=30)
     start_date: date | None = None
     travelers: int = Field(1, ge=1, le=20)
@@ -70,6 +72,8 @@ class TripRequirementDraft(BaseModel):
             missing.append(MissingField.DESTINATION)
         if self.duration_days is None:
             missing.append(MissingField.DURATION_DAYS)
+        if self.origin is None:
+            missing.append(MissingField.ORIGIN)
         if self.start_date is None:
             missing.append(MissingField.START_DATE)
         if self.budget is None:
@@ -84,6 +88,8 @@ class TripRequirementDraft(BaseModel):
             blocking.append(MissingField.DESTINATION)
         if self.duration_days is None:
             blocking.append(MissingField.DURATION_DAYS)
+        if self.origin is None:
+            blocking.append(MissingField.ORIGIN)
         return blocking
 
     @property
@@ -92,12 +98,13 @@ class TripRequirementDraft(BaseModel):
 
     def to_requirements(self) -> TripRequirements:
         """转成严格需求。缺阻塞字段时抛 ValueError，把缺什么直接告诉调用方。"""
-        if self.destination is None or self.duration_days is None:
+        if self.destination is None or self.duration_days is None or self.origin is None:
             fields = ", ".join(field.value for field in self.blocking_missing_fields)
             raise ValueError(f"需求尚不完整，缺少必填字段：{fields}")
 
         return TripRequirements(
             destination=self.destination,
+            origin=self.origin,
             duration_days=self.duration_days,
             start_date=self.start_date,
             travelers=self.travelers,
@@ -120,6 +127,7 @@ class RequirementPatch(BaseModel):
     """
 
     destination: str | None = None
+    origin: TripOrigin | None = None
     duration_days: int | None = Field(None, ge=1, le=30)
     start_date: date | None = None
     travelers: int | None = Field(None, ge=1, le=20)

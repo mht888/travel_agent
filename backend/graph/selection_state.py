@@ -4,16 +4,13 @@
 和明确的产物（一份按兴趣排好序的 AttractionRanking）。
 """
 
-from typing import Annotated, Any, TypedDict
+from typing import Any
 
-from langchain_core.messages import BaseMessage
-from langgraph.graph.message import add_messages
+from backend.graph.nodes import ToolCallingState
 
 
-class AttractionSelectionState(TypedDict, total=False):
+class AttractionSelectionState(ToolCallingState, total=False):
     """agent ↔ tools 循环状态 + 一次性排序结果。"""
-
-    messages: Annotated[list[BaseMessage], add_messages]
 
     # 输入
     city: str

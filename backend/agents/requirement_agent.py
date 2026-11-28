@@ -25,16 +25,17 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, Protocol, get_args, get_origin
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from backend.schemas.attraction import AttractionCategory
 from backend.schemas.city import CITY_ALIASES, require_chinese_city_name
 from backend.schemas.common import ALLOWED_CURRENCIES
 from backend.schemas.requirement import RequirementPatch, TripRequirementDraft
-from backend.schemas.trip import TravelStyle
+from backend.schemas.trip import TravelStyle, TripOrigin
 from backend.services.usage import active_usage
 
 logger = logging.getLogger(__name__)
+_TRIP_ORIGIN = TypeAdapter(TripOrigin)
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,12 @@ class _LLMExtraction(BaseModel):
         description="输出城市的通用中文名（如 成都、东京、大阪）。英文输入也转成中文名。"
         "只提到国家、没说城市，或无法确认中文名时输出 null。",
     )
+    origin: str | None = Field(
+        None,
+        description="只填本轮去程出发城市的通用中文名。用户给车站、机场或机场代码时，提取它所属的城市，"
+        "例如「深圳北站」→「深圳」、「HKG」→「香港」。不确定所属城市时输出 null。"
+        "区分出发地、目的地和返程起点。多个去程出发地有共同城市时填该城市，否则输出 null。",
+    )
     duration_days: int | None = Field(
         None,
         description=(
@@ -208,7 +215,10 @@ class _LLMExtraction(BaseModel):
     )
     notes: str | None = Field(
         None,
-        description="无法结构化的补充要求（如“不吃生食”“带老人小孩”），不要重复上面的字段。",
+        description=("无法结构化的补充要求（如“不吃生食”“带老人小孩”）。"
+                     "保留用户明确提出的火车票或机票查询，以及未由结构化字段覆盖的各交通方式出发地、"
+                     "用户明确指定的车站、机场代码、返程日期和筛选偏好。"
+                     "不要补猜用户未提供的查询条件。"),
     )
 
 
@@ -311,6 +321,12 @@ def _to_patch(raw: _LLMExtraction) -> tuple[RequirementPatch, list[str]]:
         except ValueError:
             warnings.append("未能确认目的地的中文名称，请补充中文城市名")
 
+    if raw.origin and raw.origin.strip():
+        try:
+            data["origin"] = _TRIP_ORIGIN.validate_python(raw.origin)
+        except ValidationError:
+            warnings.append("出发地无效，已忽略")
+
     if raw.duration_days is not None:
         if 1 <= raw.duration_days <= 30:
             data["duration_days"] = raw.duration_days
@@ -377,6 +393,7 @@ def _is_empty_extraction(raw: _LLMExtraction) -> bool:
     """
     return (
         not raw.destination
+        and not raw.origin
         and raw.duration_days is None
         and not raw.start_date
         and raw.travelers is None
@@ -587,6 +604,12 @@ _RULE_CITY_ALIASES: dict[str, str] = {
     **CITY_ALIASES, **{name: name for name in CITY_ALIASES.values()},
 }
 
+_ORIGIN_PATTERN = re.compile(
+    r"从\s*(?P<route>[A-Za-z\u3400-\u9fff][A-Za-z\u3400-\u9fff .'-]{0,79}?)\s*(?=出发|前往|到|去|坐|乘|搭)"
+    r"|出发地\s*(?:改为|改成|改到|换成|是|为|[:：])\s*"
+    r"(?P<explicit>[A-Za-z\u3400-\u9fff][A-Za-z\u3400-\u9fff .'-]{0,79}?)(?=\s*(?:[，,。；;！!？?]|$))"
+)
+
 
 def _rule_currency(value: str | None) -> str | None:
     if value is None:
@@ -659,7 +682,15 @@ class RuleBasedRequirementExtractor:
         if interests:
             data["interests"] = interests
 
-        destination = self._extract_destination(lowered)
+        destination_text = lowered
+        if origin_match := _ORIGIN_PATTERN.search(text):
+            group = "route" if origin_match["route"] is not None else "explicit"
+            try:
+                data["origin"] = _TRIP_ORIGIN.validate_python(origin_match[group])
+            except ValidationError:
+                warnings.append("未能确认出发城市，请补充城市名")
+            destination_text = _mask(text, *origin_match.span(group)).lower()
+        destination = self._extract_destination(destination_text)
         if destination is not None:
             data["destination"] = destination
 

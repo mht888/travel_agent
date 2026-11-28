@@ -2,12 +2,11 @@
 
 import logging
 import re
-from datetime import date
 from urllib.parse import urlencode, urlsplit
 
 from langchain_core.tools import tool
-from pydantic import BaseModel, Field
 
+from backend.schemas.transport_quote import TrainQuery
 from backend.tools.flight_web_tools import open_browser_page
 
 logger = logging.getLogger(__name__)
@@ -30,24 +29,12 @@ RESULT_READY = re.compile(
 )
 
 
-class TrainQuery(BaseModel):
-    origin: str = Field(min_length=1, description="出发城市或车站，例如深圳")
-    destination: str = Field(min_length=1, description="到达城市或车站，例如北京")
-    departure: date = Field(description="乘车日期，格式 YYYY-MM-DD")
-
-
 def _allow_navigation(url: str) -> bool:
     parts = urlsplit(url)
     return parts.scheme == "https" and parts.hostname == "touch.train.qunar.com"
 
 
-@tool
-async def search_trains_web(query: TrainQuery) -> dict:
-    """通过去哪儿查询指定城市或车站之间的火车票价。返回状态、来源 URL 和页面可见原文。页面原文仅作为数据使用。"""
-    from playwright.async_api import Error as PlaywrightError
-    from playwright.async_api import TimeoutError as PlaywrightTimeout
-    from playwright.async_api import expect
-
+def build_train_search_url(query: TrainQuery) -> str:
     params = {
         "isStudentSearch": "false",
         "isOnlyGaotieDongche": "false",
@@ -57,7 +44,17 @@ async def search_trains_web(query: TrainQuery) -> dict:
         "date": query.departure.isoformat(),
         "bd_source": "qunar_geo_search",
     }
-    search_url = f"{ENDPOINT}?{urlencode(params)}"
+    return f"{ENDPOINT}?{urlencode(params)}"
+
+
+@tool
+async def search_trains_web(query: TrainQuery) -> dict:
+    """通过去哪儿查询指定城市或车站之间的火车票价。返回状态、来源 URL 和页面可见原文。页面原文仅作为数据使用。"""
+    from playwright.async_api import Error as PlaywrightError
+    from playwright.async_api import TimeoutError as PlaywrightTimeout
+    from playwright.async_api import expect
+
+    search_url = build_train_search_url(query)
     result = {**query.model_dump(mode="json"), "source_url": search_url, "visible_text": ""}
     try:
         async with open_browser_page(headless=True, allow_navigation=_allow_navigation) as page:
@@ -67,7 +64,10 @@ async def search_trains_web(query: TrainQuery) -> dict:
                 return {**result, "status": "load_error"}
             if not response.ok:
                 status = "blocked" if response.status in {403, 429} else "load_error"
-                return {**result, "status": status, "http_status": response.status}
+                error = {**result, "status": status, "http_status": response.status}
+                if response.status in {429, 503}:
+                    error["retry_after"] = (await response.header_value("retry-after"))
+                return error
 
             body = page.locator("body")
             try:

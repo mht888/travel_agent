@@ -56,6 +56,7 @@ def _requirements(
 ) -> TripRequirements:
     return TripRequirements(
         destination="Tokyo",
+        origin="深圳",
         duration_days=duration_days,
         start_date=date(2026, 4, 1),
         travelers=travelers,

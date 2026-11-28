@@ -9,16 +9,13 @@ hotels 存 Hotel 的 JSON（已对齐 hotel schema），
 不是 Agent 的自由文本——酒店字段只从 Tool 结果里取。
 """
 
-from typing import Annotated, Any, TypedDict
+from typing import Any
 
-from langchain_core.messages import BaseMessage
-from langgraph.graph.message import add_messages
+from backend.graph.nodes import ToolCallingState
 
 
-class HotelSearchState(TypedDict, total=False):
+class HotelSearchState(ToolCallingState, total=False):
     """agent ↔ tools 循环状态 + 收口后的酒店列表。"""
-
-    messages: Annotated[list[BaseMessage], add_messages]
 
     # 输入
     city: str

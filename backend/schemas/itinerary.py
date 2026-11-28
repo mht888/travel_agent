@@ -13,6 +13,7 @@ from backend.schemas.budget import BudgetBreakdown
 from backend.schemas.common import DataStatus, Money, Provenance, TransportMode
 from backend.schemas.hotel import Hotel
 from backend.schemas.ticket import AttractionTicket
+from backend.schemas.transport_quote import TransportQuote
 from backend.schemas.trip import TripRequirements
 
 
@@ -128,6 +129,7 @@ class Itinerary(BaseModel):
     days: list[ItineraryDay] = Field(default_factory=list)
     hotels: list[Hotel] = Field(default_factory=list)
     hotel_summary: str | None = None
+    transport_quotes: list[TransportQuote] = Field(default_factory=list)
     budget: BudgetBreakdown | None = Field(
         None, description="六类费用账本；第 8 阶段由 BudgetService 填充"
     )

@@ -26,10 +26,12 @@ from backend.schemas.agent_protocol import (
     RestaurantResult,
     ResultT,
 )
+from backend.schemas.transport_quote import TransportQuote
+from backend.services.conversation_store import ContextStorageError
 
 logger = logging.getLogger("backend.graph.itinerary_workflow")
 RequestT = TypeVar("RequestT", bound=AgentRequest)
-_RETRY_WINDOW_SECONDS = 300
+AGENT_TASK_TIMEOUT_SECONDS = 300
 _RETRYABLE_CODES = {"timeout", "rate_limit", "mcp_unavailable", "upstream_bad_response"}
 
 
@@ -46,6 +48,7 @@ def make_receipt(
     summary: str = "",
     warnings: list[str] | None = None,
     issues: list[AgentIssue] | None = None,
+    transport_quote: TransportQuote | None = None,
 ) -> AgentReceipt[ResultT]:
     return receipt_type(
         run_id=request.run_id,
@@ -57,6 +60,7 @@ def make_receipt(
         summary=summary,
         warnings=warnings or [],
         issues=issues or [],
+        transport_quote=transport_quote,
     )
 
 
@@ -99,7 +103,7 @@ async def request_attractions(
     outcome = await runner(
         request.city,
         request.interests,
-        notes=request.notes,
+        notes="\n".join(filter(None, (request.notes, request.follow_up))) or None,
         start_date=request.start_date,
         top_k=request.top_k,
     )
@@ -127,7 +131,7 @@ async def request_restaurants(
 ) -> AgentReceipt[RestaurantResult]:
     outcome = await runner(
         request.city, area=request.area, cuisines=request.cuisines,
-        budget=request.budget, notes=request.notes,
+        budget=request.budget, notes="\n".join(filter(None, (request.notes, request.follow_up))) or None,
     )
     return _outcome_receipt(
         AgentReceipt[RestaurantResult],
@@ -153,6 +157,7 @@ async def request_hotels(
         request.city,
         [anchor.model_dump(mode="json") for anchor in request.anchors],
         radius_meters=request.radius_meters,
+        **({"follow_up": request.follow_up} if request.follow_up else {}),
     )
     return _outcome_receipt(
         AgentReceipt[HotelResult],
@@ -168,18 +173,17 @@ async def dispatch_agent(
     request: RequestT,
     receipt_type: type[AgentReceipt[ResultT]],
     invoke: Callable[[RequestT], Awaitable[AgentReceipt[ResultT]]],
+    *,
+    allow_retry: bool = True,
 ) -> AgentReceipt[ResultT]:
     """校验回执，明确的暂时性失败最多补跑一次。"""
     started = perf_counter()
 
-    async def attempt(current: RequestT, timeout: float | None = None) -> AgentReceipt[ResultT]:
+    async def attempt(current: RequestT, timeout: float) -> AgentReceipt[ResultT]:
         logger.info("run_id=%s request_id=%s attempt=%s agent=%s event=dispatch", *_identity(current))
         try:
-            if timeout is None:
+            async with asyncio.timeout(timeout):
                 reply = await invoke(current)
-            else:
-                async with asyncio.timeout(timeout):
-                    reply = await invoke(current)
             payload = reply.model_dump() if isinstance(reply, BaseModel) else reply
             receipt = receipt_type.model_validate(payload)
             if _identity(receipt) != _identity(current):
@@ -187,6 +191,8 @@ async def dispatch_agent(
                     receipt_type, current, "failed",
                     issues=[AgentIssue(code="invalid_receipt", message="回执与发出的请求不匹配")],
                 )
+        except ContextStorageError:
+            raise
         except Exception as exc:
             if isinstance(exc, (TimeoutError, TimeoutException, APITimeoutError)):
                 issue = AgentIssue(code="timeout", message="子任务调用超时", retryable=True)
@@ -204,9 +210,9 @@ async def dispatch_agent(
         )
         return receipt
 
-    receipt = await attempt(request)
-    remaining = _RETRY_WINDOW_SECONDS - (perf_counter() - started)
-    if receipt.status == "failed" and request.attempt == 1 and remaining > 0 and any(
+    receipt = await attempt(request, timeout=AGENT_TASK_TIMEOUT_SECONDS)
+    remaining = AGENT_TASK_TIMEOUT_SECONDS - (perf_counter() - started)
+    if allow_retry and receipt.status == "failed" and request.attempt == 1 and remaining > 0 and any(
         issue.retryable and issue.code in _RETRYABLE_CODES for issue in receipt.issues
     ):
         return await attempt(request.model_copy(update={"attempt": 2}), timeout=remaining)

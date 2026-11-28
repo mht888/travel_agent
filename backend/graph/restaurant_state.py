@@ -10,16 +10,13 @@ restaurants 存 Restaurant 的 JSON（已对齐 restaurant schema），
 restaurant_summary 是 Agent 的最终文字结论。
 """
 
-from typing import Annotated, Any, TypedDict
+from typing import Any
 
-from langchain_core.messages import BaseMessage
-from langgraph.graph.message import add_messages
+from backend.graph.nodes import ToolCallingState
 
 
-class RestaurantSearchState(TypedDict, total=False):
+class RestaurantSearchState(ToolCallingState, total=False):
     """agent ↔ tools 循环状态 + 收口后的文字摘要。"""
-
-    messages: Annotated[list[BaseMessage], add_messages]
 
     # 输入
     city: str

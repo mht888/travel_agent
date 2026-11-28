@@ -25,6 +25,7 @@ CITY_ALIASES = {
 }
 
 _HAN = re.compile(r"[\u3400-\u9fff]")
+_KNOWN_CITIES = sorted(set(CITY_ALIASES.values()), key=len, reverse=True)
 
 
 def canonical_city_name(value: str) -> str:
@@ -39,4 +40,18 @@ def require_chinese_city_name(value: str) -> str:
         raise ValueError("destination 不能为空白")
     if not _HAN.search(city) or re.search(r"[A-Za-z]", city):
         raise ValueError("无法识别城市的中文名称，请提供中文城市名")
+    return city
+
+
+def require_origin_city(value: str) -> str:
+    """归一化出发城市，并处理城市名开头的常见车站和机场。"""
+    city = require_chinese_city_name(value)
+    if city in _KNOWN_CITIES:
+        return city
+    is_terminal = city.endswith(("站", "机场", "機場"))
+    for known in _KNOWN_CITIES:
+        if city.startswith(known) and (is_terminal or city.removeprefix(known) in {"东", "南", "西", "北"}):
+            return known
+    if is_terminal:
+        raise ValueError("无法从车站或机场确认出发城市，请提供城市名")
     return city

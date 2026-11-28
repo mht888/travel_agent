@@ -9,10 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from backend.schemas.attraction import Attraction, AttractionCategory
 from backend.schemas.common import GeoPoint, Money
 from backend.schemas.hotel import Hotel
+from backend.schemas.planner import ItineraryDraft
 from backend.schemas.ranking import AttractionRanking
 from backend.schemas.restaurant import Restaurant
+from backend.schemas.route import RouteMatrix
+from backend.schemas.ticket import AttractionTicket
+from backend.schemas.transport_quote import FlightQuery, FlightQueryInput, TrainQuery, TrainQueryInput, TransportQuote
+from backend.schemas.trip import TripRequirements
+from backend.schemas.weather import WeatherForecast
 
-AgentName = Literal["attraction", "restaurant", "hotel"]
+AgentName = Literal["attraction", "restaurant", "hotel", "planner", "attraction_ticket", "train_ticket", "flight_ticket"]
 AgentStatus = Literal["success", "empty", "partial", "failed", "skipped"]
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 DEFAULT_HOTEL_RADIUS_METERS = 2000
@@ -22,12 +28,22 @@ class ProtocolModel(BaseModel):
     model_config = ConfigDict(extra="forbid", revalidate_instances="always")
 
 
+class AssignmentInputs(ProtocolModel):
+    selection_request_id: str | None = None
+    matrix_id: str | None = None
+    weather_id: str | None = None
+    draft_id: str | None = None
+    train_query: TrainQueryInput | None = None
+    flight_query: FlightQueryInput | None = None
+
+
 class AgentRequest(ProtocolModel):
     run_id: NonBlank
     request_id: NonBlank = Field(default_factory=lambda: uuid4().hex)
     attempt: int = Field(default=1, ge=1)
     city: NonBlank
     agent: AgentName
+    follow_up: str | None = None
 
 
 class AttractionRequest(AgentRequest):
@@ -64,6 +80,38 @@ class HotelRequest(AgentRequest):
     radius_meters: int = Field(default=DEFAULT_HOTEL_RADIUS_METERS, gt=0)
 
 
+class PlannerRequest(AgentRequest):
+    agent: Literal["planner"] = "planner"
+    requirements: TripRequirements
+    candidates: list[Attraction]
+    matrix: RouteMatrix
+    weather: WeatherForecast | None = None
+
+
+class TicketCandidate(ProtocolModel):
+    visit_id: NonBlank
+    name: NonBlank
+    city: NonBlank
+    visit_date: date | None = None
+    category: AttractionCategory
+    description: str | None = None
+
+
+class AttractionTicketRequest(AgentRequest):
+    agent: Literal["attraction_ticket"] = "attraction_ticket"
+    visits: list[TicketCandidate]
+
+
+class TrainTicketRequest(AgentRequest):
+    agent: Literal["train_ticket"] = "train_ticket"
+    query: TrainQuery
+
+
+class FlightTicketRequest(AgentRequest):
+    agent: Literal["flight_ticket"] = "flight_ticket"
+    query: FlightQuery
+
+
 class AgentResult(ProtocolModel):
     def has_results(self) -> bool:
         raise NotImplementedError
@@ -95,6 +143,28 @@ class HotelResult(AgentResult):
         return bool(self.hotels)
 
 
+class PlannerResult(AgentResult):
+    draft: ItineraryDraft
+    source: str
+
+    def has_results(self) -> bool:
+        return bool(self.draft.days)
+
+
+class AttractionTicketResult(AgentResult):
+    tickets: dict[str, AttractionTicket]
+
+    def has_results(self) -> bool:
+        return bool(self.tickets)
+
+
+class TransportTicketResult(AgentResult):
+    quote: TransportQuote
+
+    def has_results(self) -> bool:
+        return self.quote.status == "ok"
+
+
 class AgentIssue(ProtocolModel):
     code: NonBlank
     message: NonBlank
@@ -115,6 +185,7 @@ class AgentReceipt(ProtocolModel, Generic[ResultT]):
     summary: str = ""
     warnings: list[str] = Field(default_factory=list)
     issues: list[AgentIssue] = Field(default_factory=list)
+    transport_quote: TransportQuote | None = None
 
     @model_validator(mode="after")
     def validate_status(self) -> Self:

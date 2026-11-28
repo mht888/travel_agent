@@ -41,7 +41,6 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, StateGraph
-from langgraph.prebuilt import ToolNode
 
 from backend.agents.attraction_selection_agent import (
     build_selection_system_prompt,
@@ -53,7 +52,7 @@ from backend.cache.pool_cache import (
     WebSearchResultCache,
 )
 from backend.graph.agent_tool_feedback import tool_issues
-from backend.graph.nodes import create_agent_node
+from backend.graph.nodes import create_agent_node, create_tool_node
 from backend.graph.selection_state import AttractionSelectionState
 from backend.schemas.agent_protocol import AgentIssue
 from backend.schemas.attraction import Attraction, AttractionCategory
@@ -265,7 +264,7 @@ def build_selection_graph(
     """构建并编译「检索 → 排序 → 组装」的图。"""
     graph = StateGraph(AttractionSelectionState)
     graph.add_node("agent", create_agent_node(agent))
-    graph.add_node("tools", ToolNode(tools))
+    graph.add_node("tools", create_tool_node(tools))
     graph.add_node(
         "finalize",
         create_finalize_node(top_k=top_k, assembler=assembler, start_date=start_date),

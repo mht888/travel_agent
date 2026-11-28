@@ -1,17 +1,21 @@
 """旅行相关的 HTTP 接口。"""
 
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
-from backend.graph.itinerary_workflow import run_itinerary_workflow
+from backend.agents.trip_chat_agent import TripChatAgent, get_trip_chat_agent, planning_message
+from backend.graph.itinerary_workflow import run_itinerary
 from backend.schemas.attraction import AttractionSearchResponse
 from backend.schemas.itinerary import Itinerary
 from backend.schemas.requirement import RequirementExtraction, RequirementExtractionRequest
 from backend.schemas.restaurant import RestaurantSearchResponse
 from backend.schemas.trip import TripRequirements
+from backend.schemas.trip_chat import TripChatRequest, TripChatResponse
 from backend.services.attraction_service import AttractionService, get_attraction_service
+from backend.services.conversation_store import ContextStorageError, ConversationStore
 from backend.services.requirement_service import (
     RequirementService,
     get_requirement_service,
@@ -122,7 +126,7 @@ async def plan_trip(
     requirements: TripRequirements,
 ) -> Itinerary:
     """使用景点初选和真实地图数据生成行程。"""
-    return await run_itinerary_workflow(requirements)
+    return await run_itinerary(requirements)
 
 
 @plan_router.post(
@@ -137,5 +141,53 @@ async def plan_from_text(
     extraction = await service.extract(payload.message, previous_draft=payload.previous_draft)
     if not extraction.is_ready:
         return PlanFromTextResponse(extraction=extraction)
-    itinerary = await run_itinerary_workflow(extraction.to_requirements())
+    itinerary = await run_itinerary(extraction.to_requirements())
     return PlanFromTextResponse(extraction=extraction, itinerary=itinerary)
+
+
+@plan_router.post("/chat", response_model=TripChatResponse, summary="旅行对话与行程规划")
+async def chat_about_trip(
+    payload: TripChatRequest,
+    agent: TripChatAgent = Depends(get_trip_chat_agent),
+    service: RequirementService = Depends(get_requirement_service),
+) -> TripChatResponse:
+    conversation = ConversationStore(payload.session_id or uuid4())
+    turn_id = uuid4().hex
+    try:
+        conversation.append("user_message", payload.model_dump(mode="json", exclude={"session_id"}), turn_id=turn_id)
+        response = await _handle_trip_chat(payload, agent, service, conversation, turn_id)
+        conversation.append("chat_response", response.model_dump(mode="json", exclude={"session_id"}), turn_id=turn_id)
+    except ContextStorageError as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="会话上下文保存失败") from exc
+    return response
+
+
+async def _handle_trip_chat(
+    payload: TripChatRequest, agent: TripChatAgent, service: RequirementService,
+    conversation: ConversationStore, turn_id: str,
+) -> TripChatResponse:
+    session_id = conversation.session_id
+    intent = await agent.classify(payload)
+    if intent != "plan":
+        reply = await agent.respond(payload, intent)
+        return TripChatResponse(
+            session_id=session_id, intent=intent, reply=reply, draft=payload.previous_draft,
+            last_question=reply if intent == "clarify" else payload.last_question,
+        )
+
+    extraction = await service.extract(planning_message(payload), previous_draft=payload.previous_draft)
+    if not extraction.is_ready:
+        question = extraction.clarifying_questions[0]
+        return TripChatResponse(
+            session_id=session_id, intent=intent, reply=question,
+            draft=extraction.draft, last_question=question,
+        )
+
+    itinerary = await run_itinerary(extraction.to_requirements(), conversation=conversation, turn_id=turn_id)
+    reply = (
+        f"已整理好{itinerary.trip.destination}的行程。你也可以告诉我想调整哪些安排。"
+        if itinerary.days else "这次没能生成可用的行程。你可以查看结果里的提醒，或补充需求后再试。"
+    )
+    return TripChatResponse(
+        session_id=session_id, intent=intent, reply=reply, draft=extraction.draft, itinerary=itinerary,
+    )

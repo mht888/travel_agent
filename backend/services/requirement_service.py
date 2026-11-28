@@ -34,11 +34,13 @@ from backend.schemas.requirement import (
 )
 
 logger = logging.getLogger(__name__)
+ORIGIN_QUESTION = "你从哪个城市出发？"
 
 # 追问措辞属于业务层，不放进 Schema；顺序由 missing_fields 决定，保证稳定
 _CLARIFYING_QUESTIONS: dict[MissingField, str] = {
     MissingField.DESTINATION: "你想去哪个城市？",
     MissingField.DURATION_DAYS: "计划玩几天？",
+    MissingField.ORIGIN: ORIGIN_QUESTION,
     MissingField.START_DATE: "大概什么时候出发？还没定也可以先跳过。",
     MissingField.BUDGET: "总预算大概多少？请带上币种，例如「1000 美元」。",
 }
@@ -72,6 +74,7 @@ def merge_draft(
 
     return TripRequirementDraft(
         destination=patch.destination if patch.destination is not None else base.destination,
+        origin=patch.origin if patch.origin is not None else base.origin,
         duration_days=(
             patch.duration_days if patch.duration_days is not None else base.duration_days
         ),

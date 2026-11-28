@@ -24,7 +24,6 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, StateGraph
-from langgraph.prebuilt import ToolNode
 from pydantic import ValidationError
 
 from backend.agents.hotel_agent import (
@@ -34,7 +33,7 @@ from backend.agents.hotel_agent import (
 from backend.cache.pool_cache import SelectedAttraction
 from backend.graph.agent_tool_feedback import confirmed_empty_search, tool_issues
 from backend.graph.hotel_state import HotelSearchState
-from backend.graph.nodes import create_agent_node
+from backend.graph.nodes import create_agent_node, create_tool_node
 from backend.schemas.agent_protocol import DEFAULT_HOTEL_RADIUS_METERS, AgentIssue
 from backend.schemas.hotel import Hotel
 from backend.services.hotel_assembly import hotel_from_summary
@@ -230,7 +229,7 @@ def build_hotel_graph(
 ):
     graph = StateGraph(HotelSearchState)
     graph.add_node("agent", create_agent_node(agent))
-    graph.add_node("tools", ToolNode(tools))
+    graph.add_node("tools", create_tool_node(tools))
     graph.add_node("finalize", create_finalize_node())
 
     graph.add_edge(START, "agent")
@@ -264,6 +263,7 @@ async def run_hotel_search(
     anchors: Sequence[dict[str, Any]],
     *,
     radius_meters: int = DEFAULT_HOTEL_RADIUS_METERS,
+    follow_up: str | None = None,
     agent: Runnable | None = None,
     tools: list[BaseTool] | None = None,
     tool_context: ToolContext | None = None,
@@ -324,7 +324,7 @@ async def run_hotel_search(
                 radius_meters=radius_meters,
                 tools=tools,
             ),
-            HumanMessage(content="请开始分析住宿区域并搜索酒店"),
+            HumanMessage(content=follow_up or "请开始分析住宿区域并搜索酒店"),
         ],
         "city": normalized_city,
         "radius_meters": radius_meters,

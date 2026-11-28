@@ -25,7 +25,7 @@ def test_meals_use_unique_restaurants_across_days(restaurant_count: int, use_nea
         for index in (1, 2)
     ]
     itinerary = Itinerary(
-        trip=TripRequirements(destination="南宁", duration_days=2),
+        trip=TripRequirements(destination="南宁", origin="广州", duration_days=2),
         days=[
             ItineraryDay(day_index=index, date=date(2026, 11, 19 + index), items=[
                 ItineraryItem(

@@ -6,6 +6,7 @@
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, field_validator
@@ -39,6 +40,10 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     openai_base_url: str | None = None
     openai_timeout_seconds: float = 30.0
+
+    # 单用户本地运行时可启用长期旅行偏好。
+    travel_memory_enabled: bool = False
+    travel_memory_path: Path = Path(".memory/travel_preferences.json")
 
     # --- 百度地图 Place API（景点候选池）---
     baidu_maps_ak: str | None = None

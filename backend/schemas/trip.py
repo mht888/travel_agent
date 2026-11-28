@@ -2,11 +2,16 @@
 
 from datetime import date, timedelta
 from enum import Enum
+from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
 
-from backend.schemas.city import require_chinese_city_name
+from backend.schemas.city import require_chinese_city_name, require_origin_city
 from backend.schemas.common import Money
+
+TripOrigin = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), AfterValidator(require_origin_city),
+]
 
 
 class TravelStyle(str, Enum):
@@ -24,6 +29,7 @@ class TripRequirements(BaseModel):
     """
 
     destination: str = Field(..., min_length=1, description="城市中文名，如 成都、东京")
+    origin: TripOrigin = Field(description="出发城市中文名，如 深圳")
     duration_days: int = Field(..., ge=1, le=30)
     start_date: date | None = Field(None, description="未知时允许为空，由前端补")
     travelers: int = Field(1, ge=1, le=20)

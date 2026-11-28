@@ -35,7 +35,7 @@ from backend.services.weather_service import WeatherService
 
 
 COMPLETE_INPUT = (
-    "帮我规划一次日本东京 5 日游，12月10日出发，预算 1000 美元，"
+    "帮我规划一次从深圳北站出发的日本东京 5 日游，12月10日出发，预算 1000 美元，"
     "喜欢美食、购物、文化景点和自然风光，希望行程不要太紧凑，1 人"
 )
 INCOMPLETE_INPUT = "我想去东京玩几天，帮我看看"
@@ -46,7 +46,7 @@ def _section(title: str) -> None:
 
 
 def _service() -> RequirementService:
-    return RequirementService(extractor=AgentRequirementExtractor())
+    return RequirementService(extractor=RuleBasedRequirementExtractor())
 
 
 
@@ -179,6 +179,7 @@ def test_complete_input_runs_full_pipeline() -> None:
     assert extraction.clarifying_questions == []
 
     requirements = extraction.to_requirements()
+    assert requirements.origin == "深圳"
     asyncio.run(_run_pipeline(requirements))
 
 

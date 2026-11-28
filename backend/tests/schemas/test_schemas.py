@@ -319,10 +319,11 @@ def test_draft_reports_missing_fields_in_stable_order() -> None:
 
     assert draft.missing_fields == [
         MissingField.DURATION_DAYS,
+        MissingField.ORIGIN,
         MissingField.START_DATE,
         MissingField.BUDGET,
     ]
-    assert draft.blocking_missing_fields == [MissingField.DURATION_DAYS]
+    assert draft.blocking_missing_fields == [MissingField.DURATION_DAYS, MissingField.ORIGIN]
     assert draft.is_ready is False
 
     with pytest.raises(ValueError, match="duration_days"):
@@ -332,6 +333,7 @@ def test_draft_reports_missing_fields_in_stable_order() -> None:
 def test_draft_converts_when_blocking_fields_present() -> None:
     draft = TripRequirementDraft(
         destination=" Tokyo ",
+        origin="深圳北站",
         duration_days=5,
         budget=_money("1000", status=DataStatus.USER_INPUT),
         interests=["Food", "food", "SHOPPING", " "],
@@ -341,6 +343,7 @@ def test_draft_converts_when_blocking_fields_present() -> None:
 
     assert isinstance(requirements, TripRequirements)
     assert requirements.destination == "东京"
+    assert requirements.origin == "深圳"
     assert requirements.interests == ["food", "shopping"]
     assert requirements.budget is not None
     assert requirements.budget.amount == Decimal("1000")
@@ -359,11 +362,12 @@ def test_requirement_extraction_serializes_missing_fields() -> None:
 
     assert extraction.missing_fields == [
         MissingField.DURATION_DAYS,
+        MissingField.ORIGIN,
         MissingField.START_DATE,
         MissingField.BUDGET,
     ]
     assert extraction.is_ready is False
 
     payload = extraction.model_dump(mode="json")
-    assert payload["missing_fields"] == ["duration_days", "start_date", "budget"]
+    assert payload["missing_fields"] == ["duration_days", "origin", "start_date", "budget"]
     assert payload["is_ready"] is False

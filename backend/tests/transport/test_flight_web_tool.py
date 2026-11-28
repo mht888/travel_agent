@@ -51,9 +51,11 @@ def test_flight_web_tool_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     import langchain_openai
 
     quote = "香港快運\nHK$2,171\n經濟艙"
+    page_actions = []
 
     class FakePage:
         async def goto(self, url, **kwargs):
+            page_actions.append("goto")
             self.url = url
             return SimpleNamespace(status=200)
 
@@ -62,13 +64,18 @@ def test_flight_web_tool_offline(monkeypatch: pytest.MonkeyPatch) -> None:
             return self
 
         async def inner_text(self, **kwargs):
+            page_actions.append("read")
             return quote
+
+    async def fake_sleep(seconds):
+        page_actions.append(seconds)
 
     @asynccontextmanager
     async def fake_browser(**kwargs):
         yield FakePage()
 
     monkeypatch.setattr(flight_web_tools, "open_browser_page", fake_browser)
+    monkeypatch.setattr(flight_web_tools, "asyncio", SimpleNamespace(timeout=asyncio.timeout, sleep=fake_sleep))
     monkeypatch.setattr(
         flight_web_tools,
         "get_settings",
@@ -86,6 +93,7 @@ def test_flight_web_tool_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         {"origin": "HKG", "destination": "KIX", "departure": "2026-12-10"}, trace
     )
     assert trace.calls == 1
+    assert page_actions == ["goto", 15, "read", "read"]
     assert result["status"] == "ok"
     assert result["excerpts"] == [quote]
 

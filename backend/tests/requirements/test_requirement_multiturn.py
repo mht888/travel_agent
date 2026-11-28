@@ -8,7 +8,7 @@
     - patch 字段为 None = 本轮没提到 → 保留旧值
     - interests 取并集，支持「我还喜欢购物」
     - 其余字段以本轮为准，支持「预算改成 1500」「改成 4 天」
-    - 只有 destination 和 duration_days 是阻塞字段；
+    - destination、duration_days 和 origin 是阻塞字段；
       start_date / budget 缺失只追问，不阻止规划
 
 运行（在 travel_agent/ 目录下）：
@@ -71,7 +71,7 @@ def test_three_turns_from_incomplete_to_ready() -> None:
     assert MissingField.DURATION_DAYS in turn1.draft.missing_fields
     assert turn1.clarifying_questions
 
-    turn2 = _turn("计划 5 天，预算 1000 美元", previous_draft=turn1.draft)
+    turn2 = _turn("从深圳出发，计划 5 天，预算 1000 美元", previous_draft=turn1.draft)
     # 第 1 轮的目的地被保留，本轮只补了新字段
     assert turn2.draft.destination == "东京"
     assert turn2.draft.duration_days == 5
@@ -90,6 +90,7 @@ def test_three_turns_from_incomplete_to_ready() -> None:
 
     requirements = turn3.to_requirements()
     assert requirements.destination == "东京"
+    assert requirements.origin == "深圳"
     assert requirements.duration_days == 5
 
 def test_money() -> None:
@@ -99,7 +100,7 @@ def test_money() -> None:
     assert turn1.draft.destination == "东京"
     assert MissingField.DURATION_DAYS in turn1.draft.missing_fields
     assert turn1.clarifying_questions
-    turn2 = _turn("计划 5 天，预算 1000 日元", previous_draft=turn1.draft)
+    turn2 = _turn("从深圳出发，计划 5 天，预算 1000 日元", previous_draft=turn1.draft)
     # start_date 是非阻塞字段：可以追问，但不影响「能否开始规划」
     assert turn2.is_ready is True
     assert turn2.draft.destination == "东京"

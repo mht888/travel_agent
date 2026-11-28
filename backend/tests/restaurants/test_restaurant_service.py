@@ -55,6 +55,7 @@ def _attraction(index: int, duration: int = 90) -> Attraction:
 def _requirements(duration_days: int = 2) -> TripRequirements:
     return TripRequirements(
         destination="Tokyo",
+        origin="深圳",
         duration_days=duration_days,
         start_date=date(2026, 4, 10),
         travelers=1,

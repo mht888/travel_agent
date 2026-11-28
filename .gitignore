@@ -30,6 +30,8 @@ htmlcov/
 # ===== 日志与运行时数据 =====
 *.log
 logs/
+/conversations/
+/.memory/
 
 # ===== 编辑器 / 操作系统 =====
 .idea/

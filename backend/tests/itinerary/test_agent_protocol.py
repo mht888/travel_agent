@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -6,17 +7,20 @@ from unittest.mock import AsyncMock
 import pytest
 from langchain_core.messages import ToolMessage
 
-from backend.graph import itinerary_workflow
+from backend.graph import itinerary_coordinator, itinerary_workflow
 from backend.graph.agent_dispatch import dispatch_agent
 from backend.graph.agent_tool_feedback import tool_issues
+from backend.graph.hotel_workflow import HotelSearchOutcome
 from backend.graph.restaurant_workflow import RestaurantSearchOutcome
 from backend.graph.selection_workflow import SelectionOutcome
+from backend.graph.teammate_runtime import TeammateRole, TeammateRuntime
 from backend.schemas.agent_protocol import AgentReceipt, HotelRequest, HotelResult
 from backend.schemas.attraction import Attraction
-from backend.schemas.common import DataStatus, GeoPoint, Provenance, TransportMode
+from backend.schemas.common import DataStatus, GeoPoint, Money, Provenance, TransportMode
 from backend.schemas.ranking import AttractionRanking, RankingItem
 from backend.schemas.restaurant import Restaurant
 from backend.schemas.route import RouteMatrix
+from backend.schemas.ticket import AttractionTicket
 from backend.schemas.trip import TripRequirements
 
 
@@ -82,6 +86,7 @@ def test_workflow_keeps_partial_selection_and_retries_only_restaurants(
     monkeypatch.setattr(itinerary_workflow, "run_attraction_selection", attraction_runner)
     monkeypatch.setattr(itinerary_workflow, "run_restaurant_search", restaurant_runner)
     monkeypatch.setattr(itinerary_workflow, "run_hotel_search", hotel_runner)
+    monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
     caplog.set_level("INFO", logger=itinerary_workflow.logger.name)
     data = AsyncMock()
     data.forecast.return_value = None
@@ -90,7 +95,7 @@ def test_workflow_keeps_partial_selection_and_retries_only_restaurants(
     result = asyncio.run(graph.ainvoke({
         "run_id": "trip-1",
         "requirements": TripRequirements(
-            destination="成都", duration_days=1, start_date=date(2026, 12, 1),
+            destination="成都", origin="深圳", duration_days=1, start_date=date(2026, 12, 1),
         ),
     }))
 
@@ -140,7 +145,7 @@ def test_workflow_keeps_itinerary_when_hotel_receipt_has_wrong_id(monkeypatch):
     monkeypatch.setattr(itinerary_workflow, "request_hotels", mismatched_hotel)
     monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
     monkeypatch.setattr(itinerary_workflow, "add_breakfast_and_dinner", AsyncMock())
-    monkeypatch.setattr(itinerary_workflow, "enrich_itinerary_tickets", AsyncMock())
+    monkeypatch.setattr(itinerary_workflow, "lookup_itinerary_tickets", AsyncMock(return_value={}))
     monkeypatch.setattr(
         itinerary_workflow, "BudgetService",
         lambda: SimpleNamespace(estimate=lambda *_: SimpleNamespace(breakdown=None, warnings=[])),
@@ -153,7 +158,7 @@ def test_workflow_keeps_itinerary_when_hotel_receipt_has_wrong_id(monkeypatch):
 
     result = asyncio.run(graph.ainvoke({
         "run_id": "trip-1",
-        "requirements": TripRequirements(destination="成都", duration_days=1),
+        "requirements": TripRequirements(destination="成都", origin="深圳", duration_days=1),
     }))
 
     assert result["hotels"].status == "failed"
@@ -162,3 +167,98 @@ def test_workflow_keeps_itinerary_when_hotel_receipt_has_wrong_id(monkeypatch):
     assert itinerary.days[0].items[0].attraction_id == attraction.id
     assert itinerary.hotels == []
     assert any("回执与发出的请求不匹配" in warning for warning in itinerary.warnings)
+
+
+def test_workflow_dispatches_five_roles_and_reuses_teammate_for_follow_up(monkeypatch, caplog):
+    attraction = Attraction(
+        id="poi-1", name="武侯祠", city="成都", location=GeoPoint(lat=30.65, lng=104.05),
+        estimated_duration_minutes=60, provenance=Provenance(source="test", status=DataStatus.MOCK),
+    )
+    attraction_tasks = []
+
+    async def select(*args, notes, **kwargs):
+        attraction_tasks.append(asyncio.current_task())
+        if len(attraction_tasks) == 2:
+            assert "补查亲子景点" in notes and "武侯祠" in notes
+        return SelectionOutcome(ranking=None, summary="找到景点", source="agent", attractions=[attraction])
+
+    async def review(messages):
+        role = json.loads(messages[-1][1])["role"]
+        if role == "attraction":
+            return itinerary_coordinator._Review(action="send_message", instruction="补查亲子景点")
+        return itinerary_coordinator._Review(action="accept")
+
+    def structured_output(schema, **kwargs):
+        if schema is itinerary_coordinator._DispatchPlan:
+            return SimpleNamespace(ainvoke=AsyncMock(return_value=schema()))
+        return SimpleNamespace(ainvoke=review)
+
+    monkeypatch.setattr(itinerary_coordinator, "ChatOpenAI", lambda **kwargs: SimpleNamespace(
+        with_structured_output=structured_output,
+    ))
+    init_coordinator = itinerary_coordinator.ItineraryCoordinator.__init__
+    settings = SimpleNamespace(openai_api_key="mock", openai_base_url=None, openai_model="mock", openai_timeout_seconds=1)
+    monkeypatch.setattr(itinerary_coordinator.ItineraryCoordinator, "__init__", lambda self, team, _: init_coordinator(self, team, settings))
+    monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
+    monkeypatch.setattr(itinerary_workflow, "run_attraction_selection", select)
+    monkeypatch.setattr(itinerary_workflow, "run_restaurant_search", AsyncMock(return_value=RestaurantSearchOutcome(
+        restaurants=[], summary="未查到餐厅", source="agent", confirmed_empty=True,
+    )))
+    monkeypatch.setattr(itinerary_workflow, "run_hotel_search", AsyncMock(return_value=HotelSearchOutcome(
+        hotels=[], summary="未查到酒店", source="agent", confirmed_empty=True,
+    )))
+    monkeypatch.setattr(itinerary_workflow, "add_breakfast_and_dinner", AsyncMock())
+
+    async def lookup(visits, **kwargs):
+        assert len(visits) == 1 and visits[0].name == attraction.name
+        return {visits[0].visit_id: AttractionTicket(adult_price=Money(amount=50, currency="CNY"))}
+
+    def estimate(_trip, itinerary):
+        assert itinerary.days[0].items[0].cost.amount == 50
+        return SimpleNamespace(breakdown=None, warnings=[])
+
+    monkeypatch.setattr(itinerary_workflow, "lookup_itinerary_tickets", lookup)
+    monkeypatch.setattr(itinerary_workflow, "BudgetService", lambda: SimpleNamespace(estimate=estimate))
+    caplog.set_level("INFO", logger="backend.graph.itinerary_workflow.team")
+    data = AsyncMock()
+    data.matrix.return_value = RouteMatrix(city="成都", mode=TransportMode.WALK, attraction_ids=[attraction.id])
+    graph = itinerary_workflow.build_itinerary_workflow(data)
+
+    async def run():
+        state = {"run_id": "trip-team", "requirements": TripRequirements(destination="成都", origin="深圳", duration_days=1, notes="亲子游")}
+        return [update async for update in graph.astream(state, stream_mode="values")][-1]
+
+    result = asyncio.run(run())
+    assert len(attraction_tasks) == 2 and attraction_tasks[0] is attraction_tasks[1]
+    assert attraction_tasks[0].done()
+    assert result["planner_receipt"].status == "success"
+    assert result["ticket_receipt"].status == "success"
+    assert caplog.text.count("event=spawn") == caplog.text.count("event=shutdown") == 5
+    assert caplog.text.count("event=follow_up") == 1
+
+
+def test_cancelling_itinerary_stops_in_flight_teammate():
+    async def run():
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def handle(request):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.set()
+
+        async def itinerary():
+            roles = {"hotel": TeammateRole(AgentReceipt[HotelResult], handle)}
+            async with TeammateRuntime("trip-cancel", roles) as team:
+                await team.spawn_teammate(HotelRequest(run_id="trip-cancel", city="成都", anchors=[]))
+
+        task = asyncio.create_task(itinerary())
+        await asyncio.wait_for(started.wait(), timeout=2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert stopped.is_set()
+
+    asyncio.run(run())

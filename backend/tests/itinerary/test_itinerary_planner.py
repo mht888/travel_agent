@@ -46,6 +46,7 @@ from backend.services.weather_service import WeatherService
 def requirements() -> TripRequirements:
     return TripRequirements(
         destination="Tokyo",
+        origin="深圳",
         duration_days=2,
         start_date=date(2026, 4, 1),
         travelers=1,

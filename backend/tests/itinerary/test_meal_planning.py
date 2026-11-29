@@ -1,69 +1,82 @@
 import asyncio
-from datetime import date, time
+import json
+from datetime import time
 from unittest.mock import AsyncMock
 
-import pytest
-
 from backend.schemas.attraction import Attraction
-from backend.schemas.common import GeoPoint, Provenance, TransportMode
-from backend.schemas.itinerary import Itinerary, ItineraryDay, ItineraryItem, TransportLeg
+from backend.schemas.common import GeoPoint, Provenance
+from backend.schemas.planner import DayPlan, ItineraryDraft
 from backend.schemas.restaurant import Restaurant
+from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
-from backend.services.planning.meal_planning import add_breakfast_and_dinner
+from backend.services.planning.itinerary_builder import build_itinerary
+from backend.services.planning.meal_planning import add_breakfasts, add_restaurant_suggestions
 from backend.services.planning.trip_data import GaodeTripData
+from backend.terminal import _print_itinerary
 
 
-@pytest.mark.parametrize(("restaurant_count", "use_nearby"), [(3, False), (4, False), (4, True)])
-def test_meals_use_unique_restaurants_across_days(restaurant_count: int, use_nearby: bool) -> None:
+def test_daily_meal_output_reserves_dinner_and_lists_choices_separately(capsys):
     provenance = Provenance(source="test")
-    anchor = GeoPoint(lat=22.8, lng=108.3)
+    locations = [GeoPoint(lat=22.8, lng=lng) for lng in (108.3, 108.4)]
     attractions = [
         Attraction(
-            id=f"a{index}", name=f"景点{index}", city="南宁", location=anchor,
-            estimated_duration_minutes=60, provenance=provenance,
+            id=f"a{index}", name=name, city="南宁", location=locations[index],
+            category=category, estimated_duration_minutes=minutes, provenance=provenance,
         )
-        for index in (1, 2)
+        for index, (name, category, minutes) in enumerate([
+            ("博物馆", "culture", 180), ("夜市", "nightlife", 60),
+        ])
     ]
-    itinerary = Itinerary(
-        trip=TripRequirements(destination="南宁", origin="广州", duration_days=2),
-        days=[
-            ItineraryDay(day_index=index, date=date(2026, 11, 19 + index), items=[
-                ItineraryItem(
-                    seq=1, type="attraction", name=attraction.name, attraction_id=attraction.id,
-                    start_time=time(9), end_time=time(10),
-                )
-            ])
-            for index, attraction in enumerate(attractions, start=1)
-        ],
-    )
     restaurants = [
         Restaurant(
-            id=f"r{index}", name=f"餐厅{index}", city="南宁",
-            location=GeoPoint(lat=anchor.lat, lng=anchor.lng + (index + 1) / 1000),
-            provenance=provenance,
+            id=f"r{index}", name=f"餐厅{index}", city="南宁", cuisines=["川菜"],
+            location=GeoPoint(lat=22.8, lng=lng), provenance=provenance,
         )
-        for index in range(restaurant_count)
+        for index, lng in enumerate((108.31, 108.32))
     ]
-    leg = TransportLeg(
-        mode=TransportMode.WALK, duration_minutes=10, distance_meters=600,
-        provenance=provenance,
+    ids = [item.id for item in attractions]
+    trip = TripRequirements(destination="南宁", origin="广州", duration_days=1)
+    matrix = RouteMatrix(city="南宁", mode="walk", attraction_ids=ids, entries=[{
+        "from_id": ids[0], "to_id": ids[1], "mode": "walk", "duration_minutes": 15, "provenance": provenance,
+    }])
+    itinerary = build_itinerary(
+        trip, ItineraryDraft(days=[DayPlan(day_index=1, attraction_ids=ids)]),
+        attractions, matrix, reserve_dinner=True, require_routes=True,
     )
-    data = AsyncMock(spec=GaodeTripData)
-    data.walking_leg.return_value = leg
-    data.nearby_restaurants.return_value = restaurants if use_nearby else []
-    initial = restaurants[:3] if use_nearby else restaurants
-    asyncio.run(add_breakfast_and_dinner(itinerary, attractions, [*initial, initial[0]], data))
+    tool = AsyncMock()
+    tool.ainvoke.side_effect = [
+        json.dumps({"ok": True, "items": [
+            {"id": "breakfast", "name": "早茶铺", "location": {"lat": 22.8, "lng": 108.301}},
+        ]}),
+        json.dumps({"ok": True, "data": {"results": [
+            {"origin_id": 2, "distance": 2400}, {"origin_id": 1, "distance": 1000},
+        ]}}),
+        json.dumps({"ok": True, "data": {"results": [
+            {"origin_id": 1, "distance": 9000}, {"origin_id": 2, "distance": 8000},
+        ]}}),
+    ]
+    data = GaodeTripData(tool, concurrency=1)
 
-    items = [item for day in itinerary.days for item in day.items if item.restaurant_id]
-    assert [item.restaurant_id for item in items] == [restaurant.id for restaurant in restaurants]
-    assert [item.meal for item in items] == ["breakfast", "dinner", "breakfast", "dinner"][:restaurant_count]
-    first = itinerary.days[0].items
-    assert first[0].end_time == time(8, 50)
-    assert first[1].transport_from_previous == leg
-    assert first[2].start_time == time(17, 30)
-    assert first[2].transport_from_previous == leg
-    assert any("第 2 天" in warning and "晚餐" in warning for warning in itinerary.warnings) == (
-        restaurant_count == 3
-    )
-    if use_nearby:
-        data.nearby_restaurants.assert_awaited_once_with("南宁", anchor, keywords="餐厅")
+    async def prepare():
+        await add_breakfasts(itinerary, attractions, data)
+        await add_restaurant_suggestions(itinerary, attractions, restaurants, data)
+
+    asyncio.run(prepare())
+    day = itinerary.days[0]
+    assert day.theme == "博物馆、夜市游览"
+    assert [item.name for item in day.items] == ["早茶铺", "博物馆", "晚餐（自选）", "夜市"]
+    assert day.items[2].start_time == time(17, 30)
+    assert day.items[2].end_time == time(18, 30)
+    assert day.items[3].start_time == time(18, 45)
+    requests = [call.args[0] for call in tool.ainvoke.await_args_list]
+    assert [request["action"] for request in requests] == ["around_search", "distance", "distance"]
+    assert requests[0]["limit"] == 5
+    assert all("|" in request["origin"] for request in requests[1:])
+    assert [(item.lunch_distance_meters, item.dinner_distance_meters) for item in day.restaurant_suggestions] == [
+        (1000, 9000), (2400, 8000),
+    ]
+    _print_itinerary(itinerary)
+    output = capsys.readouterr().out
+    assert "博物馆、夜市游览" in output
+    assert "早餐：早茶铺" in output
+    assert "餐厅：餐厅0（川菜） · 距午间景点「博物馆」1.00 km" in output

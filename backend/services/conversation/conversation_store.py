@@ -14,10 +14,12 @@ from uuid import UUID
 
 from langchain_core.messages import BaseMessage, message_to_dict
 
+from backend.schemas.itinerary import Itinerary
 from backend.schemas.trip import TripRequirements
 
 logger = logging.getLogger(__name__)
 CONVERSATIONS_ROOT = Path(__file__).resolve().parents[3] / "conversations"
+ITINERARIES_ROOT = CONVERSATIONS_ROOT.with_name("itineraries")
 _FILE_LOCK = Lock()
 
 
@@ -27,6 +29,23 @@ class ContextStorageError(RuntimeError):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _write_json_file(path: Path, payload: dict[str, Any]) -> None:
+    temp_path = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            temp_path = Path(stream.name)
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        os.replace(temp_path, path)
+    finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                logger.exception("清理行程临时文件失败 path=%s", temp_path)
 
 
 class ConversationStore:
@@ -83,27 +102,23 @@ class ConversationStore:
 
     def write_state(self, state: dict[str, Any], *, start: bool = False) -> None:
         path = self.directory / "state.json"
-        temp_path: Path | None = None
         try:
             with _FILE_LOCK:
                 if not start and path.exists():
                     current = json.loads(path.read_text(encoding="utf-8"))
                     if current.get("run_id") != state["run_id"]:
                         return
-                self.directory.mkdir(parents=True, exist_ok=True)
-                with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.directory, delete=False) as stream:
-                    temp_path = Path(stream.name)
-                    json.dump(state, stream, ensure_ascii=False, indent=2)
-                    stream.write("\n")
-                os.replace(temp_path, path)
+                _write_json_file(path, state)
         except (OSError, ValueError):
             logger.exception("session=%s run=%s 写入行程状态失败", self.session_id, state["run_id"])
-        finally:
-            if temp_path is not None:
-                try:
-                    temp_path.unlink(missing_ok=True)
-                except OSError:
-                    logger.exception("session=%s 清理行程状态临时文件失败", self.session_id)
+
+    def write_itinerary(self, run_id: str, itinerary: Itinerary) -> None:
+        path = ITINERARIES_ROOT / str(self.session_id) / f"{run_id}.json"
+        try:
+            _write_json_file(path, itinerary.model_dump(mode="json"))
+        except (OSError, ValueError) as exc:
+            logger.exception("session=%s run=%s 写入最终行程失败", self.session_id, run_id)
+            raise ContextStorageError("最终行程保存失败") from exc
 
 
 class ItineraryRunArchive:

@@ -79,11 +79,22 @@ class ItineraryItem(BaseModel):
         return self
 
 
+class RestaurantSuggestion(BaseModel):
+    restaurant_id: str
+    name: str
+    cuisines: list[str] = Field(default_factory=list)
+    lunch_distance_meters: int = Field(ge=0, description="到午间景点的直线距离")
+    dinner_distance_meters: int = Field(ge=0, description="到晚间景点的直线距离")
+
+
 class ItineraryDay(BaseModel):
     day_index: int = Field(..., ge=1)
     date: Date | None = None
     theme: str | None = Field(None, description="当天主题，由 Planner 生成，可为空")
     items: list[ItineraryItem] = Field(default_factory=list)
+    lunch_anchor: str | None = None
+    dinner_anchor: str | None = None
+    restaurant_suggestions: list[RestaurantSuggestion] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_items(self) -> "ItineraryDay":

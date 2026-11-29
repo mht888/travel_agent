@@ -1,5 +1,6 @@
 """为当天首个景点匹配附近的早餐。"""
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from datetime import time
@@ -7,7 +8,10 @@ from math import ceil
 
 from backend.schemas.attraction import Attraction
 from backend.schemas.common import DataStatus, Provenance, TransportMode
-from backend.schemas.itinerary import Itinerary, ItineraryItem, ItineraryItemType, TransportLeg
+from backend.schemas.itinerary import (
+    Itinerary, ItineraryItem, ItineraryItemType, RestaurantSuggestion, TransportLeg,
+)
+from backend.schemas.restaurant import Restaurant
 from backend.services.planning.trip_data import GaodeTripData
 from backend.tools.mcp.gaode_mcp_tools import haversine_meters
 
@@ -29,9 +33,9 @@ async def add_breakfasts(
     locations = {item.id: item.location for item in attractions}
     used_ids: set[str] = set()
     for day in itinerary.days:
-        if not day.items:
+        anchor = next((item for item in day.items if item.attraction_id in locations), None)
+        if anchor is None:
             continue
-        anchor = day.items[0]
         point = locations.get(anchor.attraction_id)
         if point is None:
             continue
@@ -83,5 +87,48 @@ async def add_breakfasts(
             mode=TransportMode.WALK, duration_minutes=walk_minutes, distance_meters=distance,
             provenance=Provenance(source="estimated:straight_line", status=DataStatus.ESTIMATED),
         )
-        items = [breakfast, anchor.model_copy(update={"transport_from_previous": leg}), *day.items[1:]]
+        if day.items[0] is anchor:
+            day.items[0] = anchor.model_copy(update={"transport_from_previous": leg})
+        items = [breakfast, *day.items]
         day.items = [item.model_copy(update={"seq": index}) for index, item in enumerate(items, start=1)]
+
+
+async def add_restaurant_suggestions(
+    itinerary: Itinerary, attractions: Sequence[Attraction], candidates: Sequence[Restaurant], data: GaodeTripData,
+) -> None:
+    if not candidates:
+        return
+    restaurants = list({restaurant.id: restaurant for restaurant in candidates}.values())
+    origins = [restaurant.location for restaurant in restaurants]
+    locations = {item.id: item.location for item in attractions if item.location is not None}
+    day_anchors = []
+    noon = 12 * 60
+    for day in itinerary.days:
+        visits = [item for item in day.items if item.attraction_id in locations]
+        if not visits:
+            continue
+        lunch = min(
+            visits, key=lambda item: max(_minutes(item.start_time) - noon, noon - _minutes(item.end_time), 0),
+        )
+        dinner = next((item for item in visits if _minutes(item.start_time) >= 18 * 60), visits[-1])
+        day_anchors.append((day, lunch, dinner))
+
+    anchor_ids = dict.fromkeys(item.attraction_id for _, lunch, dinner in day_anchors for item in (lunch, dinner))
+    measured = await asyncio.gather(*(data.straight_distances(origins, locations[anchor_id]) for anchor_id in anchor_ids))
+    distances = dict(zip(anchor_ids, measured))
+    for day, lunch, dinner in day_anchors:
+        day.lunch_anchor, day.dinner_anchor = lunch.name, dinner.name
+        day.restaurant_suggestions = sorted(
+            (
+                RestaurantSuggestion(
+                    restaurant_id=restaurant.id, name=restaurant.name, cuisines=restaurant.cuisines,
+                    lunch_distance_meters=lunch_distance, dinner_distance_meters=dinner_distance,
+                )
+                for restaurant, lunch_distance, dinner_distance in zip(
+                    restaurants, distances[lunch.attraction_id], distances[dinner.attraction_id],
+                )
+            ),
+            key=lambda suggestion: (
+                min(suggestion.lunch_distance_meters, suggestion.dinner_distance_meters), suggestion.name,
+            ),
+        )

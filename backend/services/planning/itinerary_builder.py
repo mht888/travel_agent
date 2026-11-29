@@ -39,6 +39,8 @@ DAY_START = time(9, 0)
 DAY_END = time(19, 0)
 EVENING_START = time(18, 0)
 EVENING_END = time(21, 0)
+DINNER_START = time(17, 30)
+DINNER_DURATION_MINUTES = 60
 FALLBACK_TRANSFER_MINUTES = 15
 LUNCH_START = time(12, 0)
 LUNCH_DURATION_MINUTES = 60
@@ -89,6 +91,26 @@ def _make_lunch_item(
     )
 
 
+def _dinner_break(seq: int, start: int) -> ItineraryItem:
+    return ItineraryItem(
+        seq=seq, type=ItineraryItemType.BREAK, name="晚餐（自选）",
+        start_time=_to_time(start), end_time=_to_time(start + DINNER_DURATION_MINUTES),
+    )
+
+
+def _evening_visit_start(attraction: Attraction, day_date: date | None, earliest: int) -> int | None:
+    if day_date is None or not attraction.opening_hours:
+        return earliest
+    starts = (
+        (max(earliest, _to_minutes(interval.opens_at)), _to_minutes(interval.closes_at))
+        for interval in attraction.opening_hours if interval.weekday == day_date.weekday()
+    )
+    return min(
+        (start for start, close in starts if start + attraction.estimated_duration_minutes <= close),
+        default=None,
+    )
+
+
 def build_day(
     *,
     attraction_ids: Sequence[str],
@@ -100,6 +122,7 @@ def build_day(
     restaurant: Restaurant | None = None,
     require_routes: bool = False,
     evening_attraction_ids: Sequence[str] = (),
+    reserve_dinner: bool = False,
 ) -> tuple[ItineraryDay, list[str]]:
     """把一天内的景点 id 展开成带时间的行程项。返回 (ItineraryDay, warnings)。
 
@@ -162,6 +185,7 @@ def build_day(
             evening.add(attraction_id)
     attraction_ids = sorted(attraction_ids, key=lambda attraction_id: attraction_id in evening)
     finish_limit = DAY_END
+    dinner_reserved = False
 
     for index, attraction_id in enumerate(attraction_ids):
         attraction = attractions_by_id[attraction_id]
@@ -203,20 +227,20 @@ def build_day(
         start = cursor + transfer
         is_evening = attraction_id in evening
         deadline = EVENING_END if is_evening else DAY_END
+        dinner_start = None
         if is_evening:
-            start = max(start, _to_minutes(EVENING_START))
-            if day_date and attraction.opening_hours:
-                starts = [
-                    max(start, _to_minutes(interval.opens_at))
-                    for interval in attraction.opening_hours
-                    if interval.weekday == day_date.weekday()
-                    and max(start, _to_minutes(interval.opens_at))
-                    + attraction.estimated_duration_minutes <= _to_minutes(interval.closes_at)
-                ]
-                if not starts:
-                    warnings.append(f"第 {day_index} 天「{attraction.name}」无合适的晚间营业时段，已跳过")
-                    continue
-                start = min(starts)
+            earliest = max(start, _to_minutes(EVENING_START))
+            start = _evening_visit_start(attraction, day_date, earliest)
+            if start is None:
+                warnings.append(f"第 {day_index} 天「{attraction.name}」无合适的晚间营业时段，已跳过")
+                continue
+            if reserve_dinner and not dinner_reserved:
+                preferred_dinner = max(cursor, _to_minutes(DINNER_START))
+                after_dinner = _evening_visit_start(
+                    attraction, day_date, max(earliest, preferred_dinner + DINNER_DURATION_MINUTES + transfer),
+                )
+                if after_dinner is not None and after_dinner + attraction.estimated_duration_minutes <= _to_minutes(deadline):
+                    dinner_start, start = preferred_dinner, after_dinner
         end = start + attraction.estimated_duration_minutes
 
         if (require_routes or is_evening) and end > _to_minutes(deadline):
@@ -236,6 +260,9 @@ def build_day(
             )
             break
 
+        if dinner_start is not None:
+            items.append(_dinner_break(len(items) + 1, dinner_start))
+            dinner_reserved = True
         items.append(
             ItineraryItem(
                 seq=len(items) + 1,
@@ -297,6 +324,17 @@ def build_day(
             f"超过 {finish_limit:%H:%M}"
         )
 
+    if reserve_dinner and items and not dinner_reserved:
+        dinner_start = max(cursor, _to_minutes(DINNER_START))
+        if dinner_start + DINNER_DURATION_MINUTES < 24 * 60:
+            items.append(_dinner_break(len(items) + 1, dinner_start))
+        else:
+            warnings.append(f"第 {day_index} 天没有可留出的晚餐时段")
+
+    if not theme or (reserve_dinner and sum(item.attraction_id is not None for item in items) < len(attraction_ids)):
+        names = [item.name for item in items if item.attraction_id is not None]
+        theme = "、".join(names[:3]) + ("等景点游览" if len(names) > 3 else "游览") if names else "暂无景点安排"
+
     return (
         ItineraryDay(
             day_index=day_index,
@@ -316,6 +354,7 @@ def build_itinerary(
     restaurants: Sequence[Restaurant] = (),
     *,
     require_routes: bool = False,
+    reserve_dinner: bool = False,
 ) -> Itinerary:
     """把草稿落到 Itinerary：过滤掉候选集之外的 id，保持 LLM 给的顺序。
 
@@ -358,6 +397,7 @@ def build_itinerary(
             restaurant=restaurant,
             require_routes=require_routes,
             evening_attraction_ids=day_plan.evening_attraction_ids,
+            reserve_dinner=reserve_dinner,
         )
         days.append(day)
         warnings.extend(day_warnings)

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 from backend.config import Settings
 from backend.schemas.common import Money
 from backend.schemas.ticket import AttractionTicket, TicketSource
+from backend.services.observability.event_logging import log_event
 from backend.services.observability.usage import count_external_request
 
 logger = logging.getLogger(__name__)
@@ -91,34 +92,59 @@ def _payloads(response):
     return payloads
 
 
+async def _call_reader(key: str, endpoint: str, name: str, arguments: dict, timeout: float):
+    headers = {"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}
+    async with asyncio.timeout(timeout):
+        async with httpx2.AsyncClient(headers=headers, trust_env=False) as http:
+            async with streamable_http_client(endpoint, http_client=http) as streams:
+                async with ClientSession(streams[0], streams[1]) as session:
+                    await session.initialize()
+                    count_external_request(name)
+                    return await session.call_tool(name, arguments=arguments)
+
+
+def _reader_error_codes(exc: BaseException) -> list[str]:
+    if isinstance(exc, BaseExceptionGroup):
+        return [code for child in exc.exceptions for code in _reader_error_codes(child)]
+    if "SSE stream ended without a response" in str(exc):
+        return ["sse_ended_without_response"]
+    return [type(exc).__name__]
+
+
 async def _read_official(url: str, settings: Settings) -> str:
     readers = (
         (settings.tavily_apikey, "https://mcp.tavily.com/mcp/", "tavily_extract", {"urls": [url]}),
         (settings.metaso_apikey, "https://metaso.cn/api/mcp", "metaso_web_reader", {"url": url}),
     )
+    failed_reader = None
     for key, endpoint, name, arguments in readers:
         if not key:
             continue
-        headers = {"Authorization": f"Bearer {key}", "Accept": "application/json, text/event-stream"}
+        fields = {"reader": name, "host": _host(url)}
+        if failed_reader is not None:
+            fields["fallback_from"] = failed_reader
         try:
-            async with asyncio.timeout(settings.bocha_mcp_timeout_seconds):
-                async with httpx2.AsyncClient(headers=headers, trust_env=False) as http:
-                    async with streamable_http_client(endpoint, http_client=http) as streams:
-                        async with ClientSession(streams[0], streams[1]) as session:
-                            await session.initialize()
-                            count_external_request(name)
-                            response = await session.call_tool(name, arguments=arguments)
+            response = await _call_reader(key, endpoint, name, arguments, settings.bocha_mcp_timeout_seconds)
+            error_codes = ["tool_error" if response.is_error else "empty_body"]
             for payload in _payloads(response):
                 if name == "tavily_extract":
-                    results = payload.get("results", []) if isinstance(payload, dict) else []
-                    body = results[0].get("raw_content") if results else None
+                    results = payload.get("results") if isinstance(payload, dict) else None
+                    if not isinstance(results, list):
+                        continue
+                    bodies = [row.get("raw_content") for row in results if isinstance(row, dict)]
                 else:
                     data = payload.get("data", payload) if isinstance(payload, dict) else payload
-                    body = data.get("content") or data.get("markdown") if isinstance(data, dict) else data
-                if isinstance(body, str) and body.strip():
-                    return body[:9000]
+                    bodies = [data.get("content"), data.get("markdown")] if isinstance(data, dict) else [data]
+                for body in bodies:
+                    if isinstance(body, str) and body.strip():
+                        log_event(logger, logging.INFO, "ticket.official_body.completed", "读到景点官网正文",
+                                  status="ok", **fields)
+                        return body[:9000]
         except Exception as exc:
-            logger.warning("景点官网正文读取失败 reader=%s error=%s", name, type(exc).__name__)
+            error_codes = _reader_error_codes(exc)
+        log_event(logger, logging.WARNING, "ticket.official_body.completed", "景点官网正文读取失败",
+                  status="failed", error_codes=error_codes, **fields)
+        failed_reader = name
     return ""
 
 

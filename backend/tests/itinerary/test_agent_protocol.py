@@ -148,7 +148,7 @@ def test_workflow_keeps_itinerary_when_hotel_receipt_has_wrong_id(monkeypatch):
 
     monkeypatch.setattr(itinerary_workflow, "request_hotels", mismatched_hotel)
     monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
-    monkeypatch.setattr(itinerary_workflow, "add_breakfast_and_dinner", AsyncMock())
+    monkeypatch.setattr(itinerary_workflow, "add_breakfasts", AsyncMock())
     monkeypatch.setattr(itinerary_workflow, "lookup_itinerary_tickets", AsyncMock(return_value={}))
     monkeypatch.setattr(
         itinerary_workflow, "BudgetService",
@@ -211,7 +211,7 @@ def test_workflow_dispatches_five_roles_and_reuses_teammate_for_follow_up(monkey
     monkeypatch.setattr(itinerary_workflow, "run_hotel_search", AsyncMock(return_value=HotelSearchOutcome(
         hotels=[], summary="未查到酒店", source="agent", confirmed_empty=True,
     )))
-    monkeypatch.setattr(itinerary_workflow, "add_breakfast_and_dinner", AsyncMock())
+    monkeypatch.setattr(itinerary_workflow, "add_breakfasts", AsyncMock())
 
     async def lookup(visits, **kwargs):
         assert len(visits) == 1 and visits[0].name == attraction.name

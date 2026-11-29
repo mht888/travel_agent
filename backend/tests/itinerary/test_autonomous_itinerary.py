@@ -187,6 +187,12 @@ def test_primary_agent_dispatches_freely_and_submits_without_workflow(monkeypatc
         if len(outputs) == 11:
             return call("wait_for_results", request_ids=[outputs[9]["request_id"], outputs[10]["request_id"]])
         assert [row["quote"]["mode"] for row in outputs[-1]["results"]] == ["train", "flight"]
+        if len(outputs) < 21:
+            return AIMessage(content="", tool_calls=[{
+                "name": "wait_for_results",
+                "args": {"request_ids": [outputs[9]["request_id"], outputs[10]["request_id"]]},
+                "id": f"poll-{len(outputs)}",
+            }])
         return call("submit_itinerary", draft_id=outputs[8]["draft_id"])
 
     def bind(tools):
@@ -221,6 +227,8 @@ def test_primary_agent_dispatches_freely_and_submits_without_workflow(monkeypatc
         expected_preferences["family_pace"] = "带父母出游，每天最多两个景点"
     assert memory["preferences"] == expected_preferences
     run_id = json.loads(state_path.read_text(encoding="utf-8"))["run_id"]
+    saved = conversation_store.ITINERARIES_ROOT / str(conversation.session_id) / f"{run_id}.json"
+    assert json.loads(saved.read_text(encoding="utf-8")) == itinerary.model_dump(mode="json")
     assert memory["planned_trips"] == {run_id: {"city": "成都", "attractions": ["武侯祠"]}}
     assert len(attraction_tasks) == 2 and attraction_tasks[0] is attraction_tasks[1] and attraction_tasks[0].done()
     assert itinerary.days[0].items[0].attraction_id == attraction.id
@@ -345,6 +353,13 @@ def test_unavailable_primary_runs_workflow_fallback(monkeypatch, tmp_path, case)
         assert state["status"] == "failed"
         assert not memory_path.exists()
     assert fallback.await_args.args == (trip,)
+    if case == "no_model_success":
+        output_dir = conversation_store.ITINERARIES_ROOT / str(conversation.session_id)
+        first_file = output_dir / f"{state['run_id']}.json"
+        assert json.loads(first_file.read_text(encoding="utf-8")) == result.model_dump(mode="json")
+        asyncio.run(itinerary_workflow.run_itinerary(trip, conversation=conversation, turn_id="turn-2"))
+        assert len(list(output_dir.glob("*.json"))) == 2
+        assert first_file.exists()
     if no_model:
         primary.assert_not_awaited()
     else:

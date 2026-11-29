@@ -16,6 +16,34 @@ from backend.services.finance.budget_service import _typed_item_cost_usd
 from backend.tools import attraction_ticket_tools as tools
 
 
+@pytest.mark.parametrize("tavily_outcome, expected_error", [
+    (TimeoutError(), "TimeoutError"),
+    (ExceptionGroup("MCP stream", [RuntimeError("SSE stream ended without a response")]), "sse_ended_without_response"),
+    (SimpleNamespace(is_error=True, structured_content=None, content=[]), "tool_error"),
+    (SimpleNamespace(is_error=False, structured_content={"results": [{"raw_content": "  "}]}, content=[]), "empty_body"),
+    (SimpleNamespace(is_error=False, structured_content={"results": [{"raw_content": "Tavily 正文"}]}, content=[]), None),
+])
+def test_official_reader_uses_metaso_when_tavily_has_no_body(monkeypatch, tavily_outcome, expected_error):
+    metaso = SimpleNamespace(is_error=False, structured_content={"data": {"markdown": "秘塔正文"}}, content=[])
+    call_reader = AsyncMock(side_effect=[tavily_outcome, metaso])
+    log_event = Mock()
+    monkeypatch.setattr(tools, "_call_reader", call_reader)
+    monkeypatch.setattr(tools, "log_event", log_event)
+    settings = Settings(tavily_apikey="test-tavily", metaso_apikey="test-metaso", _env_file=None)
+    body = asyncio.run(tools._read_official("https://museum.example/visit", settings))
+
+    readers = [call.args[2] for call in call_reader.await_args_list]
+    if expected_error is None:
+        assert readers == ["tavily_extract"]
+        assert body == "Tavily 正文"
+    else:
+        assert readers == ["tavily_extract", "metaso_web_reader"]
+        assert body == "秘塔正文"
+        assert log_event.call_args_list[0].kwargs["error_codes"] == [expected_error]
+        assert log_event.call_args_list[1].kwargs["fallback_from"] == "tavily_extract"
+        assert log_event.call_args_list[1].kwargs["status"] == "ok"
+
+
 @pytest.mark.parametrize("official_index, body, expected_calls", [
     (1, "成人票免费，须提前实名预约", 2),
     (1, "", 3),

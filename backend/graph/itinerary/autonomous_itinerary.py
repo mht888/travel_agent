@@ -47,7 +47,7 @@ from backend.schemas.weather import WeatherForecast
 from backend.services.conversation.context_compact import LEAD_CONTEXT_BUDGET, CompactState, ContextCompactor
 from backend.services.conversation.conversation_store import ContextStorageError, ItineraryRunArchive
 from backend.services.planning.itinerary_builder import build_itinerary
-from backend.services.planning.meal_planning import add_breakfasts
+from backend.services.planning.meal_planning import add_breakfasts, add_restaurant_suggestions
 from backend.services.planning.trip_data import GaodeTripData
 from backend.services.conversation.travel_memory import remember_travel_preferences
 from backend.tools.registry import ToolContext, get_profile_tools
@@ -55,14 +55,14 @@ from backend.tools.transport.flight_web_tools import airport_code, build_search_
 from backend.tools.tool_results import dump_payload, error_result
 
 logger = logging.getLogger("backend.graph.itinerary_workflow.lead")
-MAX_ROUNDS = 20
 MAX_ACTIONS = 48
-MAX_SECONDS = 600
+MAX_SECONDS = 20 * 60
 
 _SYSTEM = """你是旅行规划主 Agent。根据用户需求和工具回执自行决定派工、并行、补查与组装。
 只派发实际需要的任务。餐厅、酒店、天气和门票可按用户要求和可用数据取舍。
 餐厅任务按目的地城市派发，首次派发和补查都省略 instruction；需要指定餐别、人均预算或候选数量时使用 inputs.restaurant。
-餐厅队友负责独立的美食检索。行程只安排早餐，组装时会自动搜索当天首个景点附近，不依赖餐厅队友回执。
+默认派发餐厅队友进行美食检索，组装时传入餐厅回执，展示每家到午间和晚间景点的距离，供用户自选。
+行程会自动搜索首个景点附近的早餐并预留晚餐时段。午晚餐候选只作为推荐展示。
 用户要求比价或查询城际交通时，按需派 train_ticket 和 flight_ticket。可以同时查询两种票价。
 查询去程时沿用行程中的 origin。用户另指定车站、机场或返程路线时，查询中明确传入对应的 origin。
 使用明确的目的地和出发日期。机票用能确认对应用户出发地的机场代码，保留往返和直飞等条件。
@@ -389,11 +389,15 @@ class ItinerarySession:
         restaurants = self._receipt(restaurant_request_id, "restaurant") if restaurant_request_id else None
         hotels = self._receipt(hotel_request_id, "hotel") if hotel_request_id else None
         try:
-            itinerary = build_itinerary(self.trip, plan.data.draft, selection.attractions, routes.matrix, require_routes=True)
+            itinerary = build_itinerary(
+                self.trip, plan.data.draft, selection.attractions, routes.matrix, require_routes=True, reserve_dinner=True,
+            )
         except ValidationError as exc:
             raise ToolException("排程生成的时间轴未通过校验，请让排程队友调整") from exc
         if include_meals:
             await add_breakfasts(itinerary, selection.attractions, self.data)
+        if restaurants and restaurants.data:
+            await add_restaurant_suggestions(itinerary, selection.attractions, restaurants.data.restaurants, self.data)
         if hotels and hotels.data:
             attach_hotels(itinerary, selection.attractions, hotels.data)
         for receipt in (plan, self._receipt(routes.selection_request_id, "attraction"), restaurants, hotels):
@@ -504,7 +508,7 @@ async def run_autonomous_itinerary(
         append_message(HumanMessage(content=trip.model_dump_json()))
         remaining = MAX_ACTIONS
         try:
-            for _ in range(MAX_ROUNDS):
+            while remaining:
                 reply = await compactor.ainvoke(messages, compact_state, progress=session.context_progress())
                 if not reply.tool_calls or len(reply.tool_calls) > remaining:
                     break

@@ -67,6 +67,28 @@ class GaodeTripData:
     async def walking_leg(self, origin: GeoPoint, destination: GeoPoint) -> TransportLeg | None:
         return await self._route_leg(origin, destination, TransportMode.WALK)
 
+    async def straight_distances(self, origins: list[GeoPoint], destination: GeoPoint) -> list[int]:
+        distances = [haversine_meters(origin, destination) for origin in origins]
+        for offset in range(0, len(origins), 100):
+            batch = origins[offset:offset + 100]
+            try:
+                data = await self._query(
+                    action="distance", distance_mode="straight",
+                    origin="|".join(f"{point.lng:.6f},{point.lat:.6f}" for point in batch),
+                    destination=f"{destination.lng:.6f},{destination.lat:.6f}",
+                )
+            except (OSError, ValueError, TimeoutError):
+                continue
+            for result in data.get("results") or []:
+                try:
+                    index = int(result["origin_id"]) - 1
+                    distance = int(result["distance"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if 0 <= index < len(batch) and distance >= 0:
+                    distances[offset + index] = distance
+        return distances
+
     async def _route_leg(
         self, origin: GeoPoint, destination: GeoPoint, mode: TransportMode, *, city: str | None = None
     ) -> TransportLeg | None:

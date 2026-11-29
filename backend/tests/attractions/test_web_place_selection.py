@@ -187,7 +187,7 @@ def test_attraction_assembler_uses_city_code_and_skips_closed_poi() -> None:
     assert sum(call.args[0] == "maps_geo" for call in remote.await_args_list) == 1
 
 
-def test_food_venues_route_to_meals_and_food_district_stays_in_sightseeing() -> None:
+def test_restaurants_are_discarded_and_food_district_stays_in_sightseeing() -> None:
     from unittest.mock import AsyncMock
 
     from backend.services.places.attraction_assembly import AttractionAssembler
@@ -210,13 +210,13 @@ def test_food_venues_route_to_meals_and_food_district_stays_in_sightseeing() -> 
     ]
     matcher.ainvoke.return_value = {"matches": [
         {"attraction_id": item.id, "poi_id": item.name, "place_kind": kind, "reason": "同一地点"}
-        for item, kind in zip(items, ("attraction", "restaurant"))
+        for item, kind in zip(items, ("attraction", "food_district"))
     ]}
 
     assembled = asyncio.run(AttractionAssembler(matcher, caller=caller)(city="成都", items=items))
 
     assert [item.id for item in assembled.attractions] == ["street"]
-    assert [item.name for item in assembled.restaurants] == [items[0].name]
+    assert assembled.warnings == [f"「{items[0].name}」属于餐厅，已排除"]
 
 
 # ---------------------------- 替身 ----------------------------

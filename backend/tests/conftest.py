@@ -20,9 +20,11 @@ get_settings.cache_clear()
 
 @pytest.fixture(autouse=True)
 def isolate_event_logs(tmp_path, monkeypatch):
+    from backend.services.conversation import conversation_store
     from backend.services.observability import event_logging
 
     monkeypatch.setattr(event_logging, "LOG_ROOT", tmp_path / "logs")
+    monkeypatch.setattr(conversation_store, "ITINERARIES_ROOT", tmp_path / "itineraries")
 
 
 @pytest.fixture

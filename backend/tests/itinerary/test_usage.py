@@ -2,7 +2,6 @@ import asyncio
 import json
 from datetime import datetime, timezone
 from decimal import Decimal
-from types import SimpleNamespace
 
 import httpx
 from langchain_openai import ChatOpenAI
@@ -13,6 +12,7 @@ from backend.graph.itinerary import autonomous_itinerary, itinerary_workflow
 from backend.graph.itinerary.agent_dispatch import make_receipt
 from backend.graph.itinerary.teammate_runtime import TeammateRole, TeammateRuntime
 from backend.schemas.agent_protocol import AgentIssue, AgentReceipt, AttractionResult
+from backend.schemas.itinerary import Itinerary, ItineraryDay
 from backend.schemas.trip import TripRequirements
 from backend.services.observability import usage
 from backend.services.observability.model_usage import model_usage_options
@@ -164,7 +164,7 @@ def test_parallel_agent_calls_and_fallback_share_usage(monkeypatch, tmp_path) ->
 
             async def fallback(trip, *, run_id):
                 await model.ainvoke("fallback")
-                return SimpleNamespace(transport_quotes=[], days=[object()])
+                return Itinerary(trip=trip, days=[ItineraryDay(day_index=1)])
 
             monkeypatch.setattr(autonomous_itinerary, "run_autonomous_itinerary", autonomous)
             monkeypatch.setattr(itinerary_workflow, "run_itinerary_workflow", fallback)

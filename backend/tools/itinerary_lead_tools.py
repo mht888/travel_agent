@@ -52,7 +52,7 @@ def build_itinerary_lead_tools(session: "ItinerarySession") -> list[BaseTool]:
         planner_request_id: str, restaurant_request_id: str | None = None,
         hotel_request_id: str | None = None, include_meals: bool = True,
     ) -> dict:
-        """生成带时间轴的草稿。默认搜索每日首个景点附近的早餐，不安排晚餐。用户自理早餐时设 include_meals=false。"""
+        """生成时间轴，预留晚餐时段。传入餐厅回执可展示午晚餐候选。用户自理早餐时设 include_meals=false。"""
         return await session.assemble(planner_request_id, restaurant_request_id, hotel_request_id, include_meals)
 
     @tool

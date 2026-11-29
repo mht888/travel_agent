@@ -17,7 +17,15 @@ def _print_itinerary(itinerary: Itinerary) -> None:
             heading += f"  {day.theme}"
         print(f"\n{heading}")
         for item in day.items:
-            print(f"  {item.start_time:%H:%M}–{item.end_time:%H:%M}  {item.name}")
+            label = "早餐：" if item.meal == "breakfast" else ""
+            print(f"  {item.start_time:%H:%M}–{item.end_time:%H:%M}  {label}{item.name}")
+        for suggestion in day.restaurant_suggestions:
+            cuisines = f"（{'、'.join(suggestion.cuisines)}）" if suggestion.cuisines else ""
+            print(
+                f"  餐厅：{suggestion.name}{cuisines}"
+                f" · 距午间景点「{day.lunch_anchor}」{suggestion.lunch_distance_meters / 1000:.2f} km"
+                f" · 距晚间景点「{day.dinner_anchor}」{suggestion.dinner_distance_meters / 1000:.2f} km（直线）"
+            )
 
     if itinerary.hotels:
         print("\n酒店候选")

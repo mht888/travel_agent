@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from backend.providers.fx_provider import ExchangeRateProviderError
 from backend.schemas.exchange_rate import FXSnapshot, ValidationReport
-from backend.services.fx_service import (
+from backend.services.finance.fx_service import (
     FXService,
     FXStorageError,
     FXValidationError,

@@ -30,7 +30,7 @@ from backend.scheduler import (
     refresh_due,
 )
 from backend.schemas.exchange_rate import FXSnapshot
-from backend.services.fx_service import FXService
+from backend.services.finance.fx_service import FXService
 
 CORE_CODES = ("USD", "EUR", "JPY", "CNY", "GBP", "CHF", "AUD", "CAD")
 

@@ -23,7 +23,7 @@ from backend.schemas.common import DataStatus
 from backend.schemas.itinerary import Itinerary, ItineraryItemType
 from backend.schemas.requirement import RequirementExtraction
 from backend.schemas.transport_quote import TrainQuote
-from backend.services.requirement_service import RequirementService
+from backend.services.planning.requirement_service import RequirementService
 
 
 @dataclass

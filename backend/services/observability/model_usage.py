@@ -6,7 +6,7 @@ from uuid import UUID
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.outputs import ChatGeneration, LLMResult
 
-from backend.observability.usage import active_usage, model_usage_provider
+from backend.services.observability.usage import active_usage, model_usage_provider
 
 
 class _ModelUsageCallback(BaseCallbackHandler):

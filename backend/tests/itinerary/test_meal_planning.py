@@ -9,8 +9,8 @@ from backend.schemas.common import GeoPoint, Provenance, TransportMode
 from backend.schemas.itinerary import Itinerary, ItineraryDay, ItineraryItem, TransportLeg
 from backend.schemas.restaurant import Restaurant
 from backend.schemas.trip import TripRequirements
-from backend.services.meal_planning import add_breakfast_and_dinner
-from backend.services.trip_data import GaodeTripData
+from backend.services.planning.meal_planning import add_breakfast_and_dinner
+from backend.services.planning.trip_data import GaodeTripData
 
 
 @pytest.mark.parametrize(("restaurant_count", "use_nearby"), [(3, False), (4, False), (4, True)])

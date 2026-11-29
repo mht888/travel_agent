@@ -12,8 +12,8 @@ from uuid import uuid4
 from backend.graph.itinerary.agent_dispatch import dispatch_agent
 from backend.schemas.agent_protocol import AgentName, AgentReceipt, AgentRequest, TransportTicketResult
 from backend.schemas.transport_quote import TransportProgress
-from backend.conversation.conversation_store import ItineraryRunArchive, active_child_task, active_run_archive
-from backend.observability.event_logging import log_event
+from backend.services.conversation.conversation_store import ItineraryRunArchive, active_child_task, active_run_archive
+from backend.services.observability.event_logging import log_event
 
 logger = logging.getLogger("backend.graph.itinerary_workflow.team")
 

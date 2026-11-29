@@ -11,8 +11,8 @@ from backend.graph.itinerary.teammate_runtime import TeammateRuntime
 from backend.schemas.agent_protocol import AssignmentInputs, FlightTicketRequest
 from backend.schemas.transport_quote import FlightQuery, TrainQuery
 from backend.schemas.trip import TripRequirements
-from backend.conversation import conversation_store
-from backend.conversation.conversation_store import ConversationStore, ItineraryRunArchive
+from backend.services.conversation import conversation_store
+from backend.services.conversation.conversation_store import ConversationStore, ItineraryRunArchive
 from backend.tools.transport import flight_web_tools, train_web_tools
 
 

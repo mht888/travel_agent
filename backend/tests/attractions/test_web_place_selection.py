@@ -43,7 +43,7 @@ def test_attraction_assembler_batches_llm_matches_and_checks_candidate_ids() -> 
     from unittest.mock import AsyncMock
 
     from backend.schemas.common import GeoPoint
-    from backend.services.attraction_assembly import AttractionAssembler
+    from backend.services.places.attraction_assembly import AttractionAssembler
 
     async def call_tool(name, arguments):
         if name == "maps_search_detail":
@@ -111,7 +111,7 @@ def test_web_extractor_reuses_source_without_model_generated_description() -> No
 def test_poi_timeout_retries_only_affected_batch() -> None:
     from unittest.mock import AsyncMock
 
-    from backend.services.attraction_assembly import AttractionAssembler
+    from backend.services.places.attraction_assembly import AttractionAssembler
 
     async def call_tool(name, arguments):
         if name == "maps_text_search":
@@ -145,7 +145,7 @@ def test_poi_timeout_retries_only_affected_batch() -> None:
 def test_attraction_assembler_uses_city_code_and_skips_closed_poi() -> None:
     from unittest.mock import AsyncMock
 
-    from backend.services.attraction_assembly import AttractionAssembler
+    from backend.services.places.attraction_assembly import AttractionAssembler
     from backend.tools.mcp.gaode_mcp_tools import GaodeMcpClient
 
     async def call_tool(name, arguments):
@@ -190,7 +190,7 @@ def test_attraction_assembler_uses_city_code_and_skips_closed_poi() -> None:
 def test_food_venues_route_to_meals_and_food_district_stays_in_sightseeing() -> None:
     from unittest.mock import AsyncMock
 
-    from backend.services.attraction_assembly import AttractionAssembler
+    from backend.services.places.attraction_assembly import AttractionAssembler
 
     async def call_tool(name, arguments):
         if name == "maps_search_detail":

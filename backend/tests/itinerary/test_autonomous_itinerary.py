@@ -19,8 +19,8 @@ from backend.schemas.common import GeoPoint, Provenance, TransportMode
 from backend.schemas.itinerary import Itinerary, ItineraryDay, ItineraryItem
 from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
-from backend.conversation import conversation_store, travel_memory
-from backend.conversation.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive
+from backend.services.conversation import conversation_store, travel_memory
+from backend.services.conversation.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive
 from backend.tools.transport import flight_web_tools, train_web_tools
 
 

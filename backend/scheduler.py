@@ -28,8 +28,8 @@ from apscheduler.triggers.date import DateTrigger
 
 from backend.config import get_settings
 from backend.graph.fx_workflow import FXAgentOutcome, run_fx_agent
-from backend.observability.event_logging import bind_log_context, current_trace_id, log_event
-from backend.services.fx_service import FXService, FXStorageError, get_fx_service
+from backend.services.observability.event_logging import bind_log_context, current_trace_id, log_event
+from backend.services.finance.fx_service import FXService, FXStorageError, get_fx_service
 
 logger = logging.getLogger(__name__)
 

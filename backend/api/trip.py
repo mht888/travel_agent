@@ -15,15 +15,15 @@ from backend.schemas.requirement import RequirementExtraction, RequirementExtrac
 from backend.schemas.restaurant import RestaurantSearchResponse
 from backend.schemas.trip import TripRequirements
 from backend.schemas.trip_chat import TripChatRequest, TripChatResponse
-from backend.services.attraction_service import AttractionService, get_attraction_service
-from backend.conversation.conversation_store import ContextStorageError, ConversationStore
-from backend.observability.event_logging import bind_log_context
-from backend.services.requirement_service import (
+from backend.services.places.attraction_service import AttractionService, get_attraction_service
+from backend.services.conversation.conversation_store import ContextStorageError, ConversationStore
+from backend.services.observability.event_logging import bind_log_context
+from backend.services.planning.requirement_service import (
     RequirementService,
     get_requirement_service,
 )
-from backend.services.restaurant_service import RestaurantService, get_restaurant_service
-from backend.observability.usage import usage_scope
+from backend.services.places.restaurant_service import RestaurantService, get_restaurant_service
+from backend.services.observability.usage import usage_scope
 
 router = APIRouter(prefix="/attractions", tags=["attractions"])
 restaurant_router = APIRouter(prefix="/restaurants", tags=["restaurants"])

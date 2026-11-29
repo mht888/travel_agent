@@ -14,9 +14,9 @@ from backend.graph.itinerary.agent_dispatch import make_receipt
 from backend.graph.itinerary.teammate_runtime import TeammateRole, TeammateRuntime
 from backend.schemas.agent_protocol import AgentIssue, AgentReceipt, AttractionResult
 from backend.schemas.trip import TripRequirements
-from backend.observability import usage
-from backend.observability.model_usage import model_usage_options
-from backend.observability.usage import UsageCollector, active_usage, count_external_request, usage_scope
+from backend.services.observability import usage
+from backend.services.observability.model_usage import model_usage_options
+from backend.services.observability.usage import UsageCollector, active_usage, count_external_request, usage_scope
 
 
 def test_usage_prices_deepseek_cache_and_beijing_holidays() -> None:

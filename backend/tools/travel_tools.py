@@ -22,9 +22,9 @@ from pydantic import BaseModel, Field
 
 from backend.providers.mock_provider import MockRouteProvider, MockWeatherProvider
 from backend.schemas.common import TransportMode
-from backend.services.attraction_service import AttractionService, get_attraction_service
-from backend.services.route_service import RouteService
-from backend.services.weather_service import WeatherService
+from backend.services.places.attraction_service import AttractionService, get_attraction_service
+from backend.services.transport.route_service import RouteService
+from backend.services.weather.weather_service import WeatherService
 
 logger = logging.getLogger(__name__)
 

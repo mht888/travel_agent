@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 from backend.config import Settings
 from backend.schemas.common import Money
 from backend.schemas.ticket import AttractionTicket, TicketSource
-from backend.observability.usage import count_external_request
+from backend.services.observability.usage import count_external_request
 
 logger = logging.getLogger(__name__)
 

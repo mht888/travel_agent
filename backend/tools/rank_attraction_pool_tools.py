@@ -23,7 +23,7 @@ from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
-from backend.observability.model_usage import model_usage_options
+from backend.services.observability.model_usage import model_usage_options
 from backend.cache.pool_cache import AttractionPoolCache
 from backend.config import Settings, get_settings
 from backend.schemas.ranking import AttractionRanking, RankingItem

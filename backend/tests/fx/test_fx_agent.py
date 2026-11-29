@@ -29,7 +29,7 @@ from backend.graph.fx_workflow import (
 )
 from backend.providers.fx_provider import ExchangeRateProviderError
 from backend.schemas.exchange_rate import FXSnapshot
-from backend.services.fx_service import FXService
+from backend.services.finance.fx_service import FXService
 from backend.tools.fx_tools import get_fx_tools
 
 CORE_CODES = ("USD", "EUR", "JPY", "CNY", "GBP", "CHF", "AUD", "CAD")

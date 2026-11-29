@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.runnables import Runnable
 from openai import APIStatusError
 from pydantic_core import to_json
-from backend.observability.usage import usage_attribution
+from backend.services.observability.usage import usage_attribution
 
 logger = logging.getLogger(__name__)
 

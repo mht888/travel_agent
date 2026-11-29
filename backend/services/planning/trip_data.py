@@ -15,7 +15,7 @@ from backend.schemas.itinerary import TransportLeg
 from backend.schemas.restaurant import Restaurant
 from backend.schemas.route import RouteMatrix, RouteMatrixEntry
 from backend.schemas.weather import DailyWeather, WeatherCondition, WeatherForecast
-from backend.services.restaurant_assembly import restaurant_from_summary
+from backend.services.places.restaurant_assembly import restaurant_from_summary
 from backend.tools.mcp.gaode_mcp_tools import RestaurantSummary
 
 

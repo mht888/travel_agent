@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from backend.services.transport_quote_options import flight_options, train_options
+from backend.services.transport.transport_quote_options import flight_options, train_options
 
 
 def test_train_options_sort_and_limit_distinct_itineraries():

@@ -27,9 +27,9 @@ from backend.schemas.itinerary import (
 from backend.schemas.planner import DayPlan, ItineraryDraft
 from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
-from backend.services.budget_service import BudgetService
-from backend.services.itinerary_builder import build_day, build_itinerary
-from backend.services.restaurant_service import RestaurantService
+from backend.services.finance.budget_service import BudgetService
+from backend.services.planning.itinerary_builder import build_day, build_itinerary
+from backend.services.places.restaurant_service import RestaurantService
 
 
 def _service() -> RestaurantService:

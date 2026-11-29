@@ -24,7 +24,7 @@ from backend.schemas.city import canonical_city_name
 from backend.schemas.common import DataStatus, Money, TransportMode
 from backend.schemas.itinerary import Itinerary, ItineraryItemType
 from backend.schemas.trip import TravelStyle, TripRequirements
-from backend.services.fx_service import FXRateUnavailableError, SNAPSHOT_MAX_AGE_DAYS, get_fx_service
+from backend.services.finance.fx_service import FXRateUnavailableError, SNAPSHOT_MAX_AGE_DAYS, get_fx_service
 
 logger = logging.getLogger(__name__)
 

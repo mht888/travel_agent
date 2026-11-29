@@ -22,13 +22,13 @@ from backend.agents.planner_agent import (
 from backend.schemas.common import TransportMode
 from backend.schemas.itinerary import Itinerary
 from backend.schemas.trip import TripRequirements
-from backend.services.attraction_service import AttractionService
-from backend.services.budget_service import BudgetService
-from backend.services.fx_service import FXRateUnavailableError
-from backend.services.itinerary_builder import build_itinerary
-from backend.services.restaurant_service import RestaurantService
-from backend.services.route_service import RouteService
-from backend.services.weather_service import WeatherService
+from backend.services.places.attraction_service import AttractionService
+from backend.services.finance.budget_service import BudgetService
+from backend.services.finance.fx_service import FXRateUnavailableError
+from backend.services.planning.itinerary_builder import build_itinerary
+from backend.services.places.restaurant_service import RestaurantService
+from backend.services.transport.route_service import RouteService
+from backend.services.weather.weather_service import WeatherService
 
 logger = logging.getLogger(__name__)
 

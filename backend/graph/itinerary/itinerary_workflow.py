@@ -63,17 +63,17 @@ from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
 from backend.schemas.transport_quote import TransportQuote
 from backend.schemas.weather import WeatherForecast
-from backend.services.budget_service import BudgetService
-from backend.conversation.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive, active_run_archive
-from backend.services.fx_service import FXRateUnavailableError
-from backend.services.hotel_assembly import select_top_hotels
-from backend.services.itinerary_builder import build_itinerary
-from backend.observability.event_logging import bind_log_context, current_trace_id, log_event
-from backend.services.meal_planning import add_breakfast_and_dinner
-from backend.services.route_service import RouteService
-from backend.services.trip_data import GaodeTripData
-from backend.conversation.travel_memory import remember_planned_trip
-from backend.observability.usage import usage_attribution, usage_scope
+from backend.services.finance.budget_service import BudgetService
+from backend.services.conversation.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive, active_run_archive
+from backend.services.finance.fx_service import FXRateUnavailableError
+from backend.services.places.hotel_assembly import select_top_hotels
+from backend.services.planning.itinerary_builder import build_itinerary
+from backend.services.observability.event_logging import bind_log_context, current_trace_id, log_event
+from backend.services.planning.meal_planning import add_breakfast_and_dinner
+from backend.services.transport.route_service import RouteService
+from backend.services.planning.trip_data import GaodeTripData
+from backend.services.conversation.travel_memory import remember_planned_trip
+from backend.services.observability.usage import usage_attribution, usage_scope
 from backend.tools.mcp.gaode_mcp_tools import create_gaode_mcp_tool
 
 logger = logging.getLogger("backend.graph.itinerary_workflow")

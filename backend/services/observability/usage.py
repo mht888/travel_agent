@@ -15,7 +15,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from backend.config import ModelPrices, get_settings
-from backend.observability.event_logging import log_event
+from backend.services.observability.event_logging import log_event
 
 _BEIJING = ZoneInfo("Asia/Shanghai")
 _MILLION = Decimal(1_000_000)

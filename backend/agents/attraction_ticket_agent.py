@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from langchain_openai import ChatOpenAI
 
-from backend.observability.model_usage import model_usage_options
+from backend.services.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.schemas.agent_protocol import TicketCandidate
 from backend.schemas.attraction import Attraction

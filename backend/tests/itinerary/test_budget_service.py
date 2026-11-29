@@ -34,13 +34,13 @@ from backend.schemas.itinerary import (
     TransportLeg,
 )
 from backend.schemas.trip import TravelStyle, TripRequirements
-from backend.services.attraction_service import AttractionService
-from backend.services.budget_service import BudgetService
-from backend.services.fx_service import FXRateUnavailableError
-from backend.services.itinerary_service import ItineraryService
-from backend.services.restaurant_service import RestaurantService
-from backend.services.route_service import RouteService
-from backend.services.weather_service import WeatherService
+from backend.services.places.attraction_service import AttractionService
+from backend.services.finance.budget_service import BudgetService
+from backend.services.finance.fx_service import FXRateUnavailableError
+from backend.services.planning.itinerary_service import ItineraryService
+from backend.services.places.restaurant_service import RestaurantService
+from backend.services.transport.route_service import RouteService
+from backend.services.weather.weather_service import WeatherService
 
 pytestmark = pytest.mark.usefixtures("budget_fx_file")
 

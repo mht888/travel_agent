@@ -29,7 +29,7 @@ import pytest
 from backend.agents.requirement_agent import RuleBasedRequirementExtractor
 from backend.config import get_settings
 from backend.schemas.requirement import MissingField
-from backend.services.requirement_service import (
+from backend.services.planning.requirement_service import (
     RequirementService,
     get_requirement_service,
 )

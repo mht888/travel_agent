@@ -10,7 +10,7 @@ import pytest
 
 from backend.providers.mock_provider import MockWeatherProvider
 from backend.schemas.common import DataStatus
-from backend.services.weather_service import WeatherService
+from backend.services.weather.weather_service import WeatherService
 
 
 def _service() -> WeatherService:

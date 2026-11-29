@@ -58,7 +58,7 @@ from backend.schemas.agent_protocol import AgentIssue
 from backend.schemas.attraction import Attraction, AttractionCategory
 from backend.schemas.ranking import AttractionRanking, RankingItem
 from backend.schemas.restaurant import Restaurant
-from backend.services.attraction_assembly import (
+from backend.services.places.attraction_assembly import (
     AttractionAssembler,
     create_attraction_assembler,
 )

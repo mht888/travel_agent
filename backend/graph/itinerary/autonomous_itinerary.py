@@ -10,9 +10,9 @@ from langchain_core.tools import ToolException
 from langchain_openai import ChatOpenAI
 from pydantic import ValidationError
 
-from backend.observability.event_logging import log_event
-from backend.observability.model_usage import model_usage_options
-from backend.observability.usage import usage_attribution
+from backend.services.observability.event_logging import log_event
+from backend.services.observability.model_usage import model_usage_options
+from backend.services.observability.usage import usage_attribution
 from backend.agents.attraction_ticket_agent import apply_ticket_results, collect_ticket_visits, merge_ticket_results
 from backend.agents.transport_quote_agent import manual_lookup_quote
 from backend.config import Settings
@@ -44,12 +44,12 @@ from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
 from backend.schemas.transport_quote import FlightQuery, TrainQuery, TransportQuote
 from backend.schemas.weather import WeatherForecast
-from backend.conversation.context_compact import LEAD_CONTEXT_BUDGET, CompactState, ContextCompactor
-from backend.conversation.conversation_store import ContextStorageError, ItineraryRunArchive
-from backend.services.itinerary_builder import build_itinerary
-from backend.services.meal_planning import add_breakfast_and_dinner
-from backend.services.trip_data import GaodeTripData
-from backend.conversation.travel_memory import remember_travel_preferences
+from backend.services.conversation.context_compact import LEAD_CONTEXT_BUDGET, CompactState, ContextCompactor
+from backend.services.conversation.conversation_store import ContextStorageError, ItineraryRunArchive
+from backend.services.planning.itinerary_builder import build_itinerary
+from backend.services.planning.meal_planning import add_breakfast_and_dinner
+from backend.services.planning.trip_data import GaodeTripData
+from backend.services.conversation.travel_memory import remember_travel_preferences
 from backend.tools.registry import ToolContext, get_profile_tools
 from backend.tools.transport.flight_web_tools import airport_code, build_search_url
 from backend.tools.tool_results import dump_payload, error_result

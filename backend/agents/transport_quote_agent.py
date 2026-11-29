@@ -16,8 +16,8 @@ from backend.schemas.agent_protocol import (
     TransportTicketResult,
 )
 from backend.schemas.transport_quote import FlightQuote, TrainQuote, TransportProgress, TransportQuote
-from backend.observability.event_logging import log_event
-from backend.services.transport_quote_options import flight_options, train_options
+from backend.services.observability.event_logging import log_event
+from backend.services.transport.transport_quote_options import flight_options, train_options
 from backend.tools.transport import flight_web_tools, train_web_tools
 
 

@@ -8,11 +8,11 @@ from functools import lru_cache
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
-from backend.observability.model_usage import model_usage_options
+from backend.services.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.schemas.city import CITY_ALIASES, canonical_city_name, require_origin_city
 from backend.schemas.trip_chat import ChatIntent, TripChatRequest
-from backend.services.requirement_service import ORIGIN_QUESTION
+from backend.services.planning.requirement_service import ORIGIN_QUESTION
 
 logger = logging.getLogger(__name__)
 

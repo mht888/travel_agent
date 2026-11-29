@@ -34,7 +34,7 @@ from backend.schemas.city import CITY_ALIASES, require_chinese_city_name
 from backend.schemas.common import ALLOWED_CURRENCIES
 from backend.schemas.requirement import RequirementPatch, TripRequirementDraft
 from backend.schemas.trip import TravelStyle, TripOrigin
-from backend.observability.usage import active_usage, model_usage_provider
+from backend.services.observability.usage import active_usage, model_usage_provider
 
 logger = logging.getLogger(__name__)
 _TRIP_ORIGIN = TypeAdapter(TripOrigin)

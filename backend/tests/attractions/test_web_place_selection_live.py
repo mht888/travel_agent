@@ -53,7 +53,7 @@ from backend.graph.selection_workflow import (
 )
 from backend.schemas.attraction import Attraction
 from backend.schemas.ranking import AttractionRanking
-from backend.services.attraction_assembly import create_attraction_assembler
+from backend.services.places.attraction_assembly import create_attraction_assembler
 from backend.tools.mcp.bocha_mcp_tools import create_bocha_mcp_tools
 from backend.tools.registry import get_profile_tools
 from backend.tools.rank_attraction_pool_tools import (

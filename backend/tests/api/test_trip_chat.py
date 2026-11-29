@@ -14,8 +14,8 @@ from backend.config import get_settings
 from backend.graph.itinerary import itinerary_workflow
 from backend.main import create_app
 from backend.schemas.itinerary import Itinerary
-from backend.conversation import conversation_store
-from backend.services.requirement_service import RequirementService, get_requirement_service
+from backend.services.conversation import conversation_store
+from backend.services.planning.requirement_service import RequirementService, get_requirement_service
 
 
 @pytest.fixture

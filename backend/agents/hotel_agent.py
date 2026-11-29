@@ -22,7 +22,7 @@ from langchain_core.messages import SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 
-from backend.observability.model_usage import model_usage_options
+from backend.services.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.tools.registry import (
     get_profile_tools,

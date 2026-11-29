@@ -1,6 +1,8 @@
-"""FastAPI 入口。
+"""旅行 Agent 的终端和 FastAPI 入口。
 
-启动（在 travel_agent/ 目录下）：
+终端（在 travel_agent/ 目录下）：
+    uv run python -m backend.main
+HTTP 服务：
     uv run uvicorn backend.main:app --reload
 文档：
     http://127.0.0.1:8000/docs
@@ -23,12 +25,19 @@ from backend.api.trip import restaurant_router
 from backend.api.trip import router as trip_router
 from backend.config import get_settings
 from backend.errors import TravelAgentError
-from backend.observability.event_logging import RequestLoggingMiddleware, configure_event_logging, log_event
+from backend.services.observability.event_logging import RequestLoggingMiddleware, configure_event_logging, log_event
 from backend.scheduler import build_scheduler, run_startup_catch_up
 from backend.tools.mcp.bocha_mcp_tools import close_bocha_mcp_client
 from backend.tools.mcp.gaode_mcp_tools import close_gaode_mcp_client
 
 logger = logging.getLogger(__name__)
+
+
+async def _close_mcp_clients() -> None:
+    try:
+        await close_bocha_mcp_client()
+    finally:
+        await close_gaode_mcp_client()
 
 
 def create_app() -> FastAPI:
@@ -65,10 +74,7 @@ def create_app() -> FastAPI:
             if scheduler is not None:
                 scheduler.shutdown(wait=False)
                 app.state.fx_scheduler = None
-            # 博查是远程 Streamable HTTP 会话，退出时结束会话
-            await close_bocha_mcp_client()
-            # 高德同为远程 Streamable HTTP 会话，退出时结束
-            await close_gaode_mcp_client()
+            await _close_mcp_clients()
 
     app = FastAPI(
         title=settings.app_name,
@@ -125,3 +131,19 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+
+async def _run_terminal() -> None:
+    from backend.terminal import run_terminal
+
+    try:
+        await run_terminal(app, api_prefix=get_settings().api_prefix)
+    finally:
+        await _close_mcp_clients()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(_run_terminal())
+    except KeyboardInterrupt:
+        print("\n已退出。")

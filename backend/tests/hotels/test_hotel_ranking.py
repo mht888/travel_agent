@@ -1,6 +1,6 @@
 from backend.schemas.common import GeoPoint, Provenance
 from backend.schemas.hotel import Hotel
-from backend.services.hotel_assembly import select_top_hotels
+from backend.services.places.hotel_assembly import select_top_hotels
 
 
 def test_hotel_ranking_considers_score_and_distance_and_limits_to_five() -> None:

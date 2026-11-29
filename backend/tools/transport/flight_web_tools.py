@@ -16,7 +16,7 @@ from langchain_core.tools import tool
 from openai import BadRequestError
 from pydantic import BaseModel, Field
 
-from backend.observability.model_usage import model_usage_options
+from backend.services.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.schemas.transport_quote import FlightQuery
 

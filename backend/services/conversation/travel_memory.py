@@ -13,7 +13,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 
 from backend.schemas.itinerary import Itinerary, ItineraryItemType
-from backend.conversation.conversation_store import ItineraryRunArchive
+from backend.services.conversation.conversation_store import ItineraryRunArchive
 
 logger = logging.getLogger(__name__)
 _FILE_LOCK = RLock()

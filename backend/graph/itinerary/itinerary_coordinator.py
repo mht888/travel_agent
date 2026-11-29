@@ -8,7 +8,7 @@ from uuid import uuid4
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
-from backend.observability.model_usage import model_usage_options
+from backend.services.observability.model_usage import model_usage_options
 from backend.agents.attraction_ticket_agent import merge_ticket_results
 from backend.config import Settings
 from backend.graph.itinerary.teammate_runtime import TeammateRuntime, summarize_receipt

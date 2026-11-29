@@ -20,7 +20,7 @@ get_settings.cache_clear()
 
 @pytest.fixture(autouse=True)
 def isolate_event_logs(tmp_path, monkeypatch):
-    from backend.observability import event_logging
+    from backend.services.observability import event_logging
 
     monkeypatch.setattr(event_logging, "LOG_ROOT", tmp_path / "logs")
 
@@ -29,8 +29,8 @@ def isolate_event_logs(tmp_path, monkeypatch):
 def budget_fx_file(tmp_path, monkeypatch):
     """用固定测试汇率写入临时快照，避免预算测试依赖同步时间。"""
     from backend.schemas.exchange_rate import FXSnapshot
-    from backend.services import budget_service
-    from backend.services.fx_service import FXService
+    from backend.services.finance import budget_service
+    from backend.services.finance.fx_service import FXService
 
     now = datetime.now(timezone.utc)
     snapshot = FXSnapshot(

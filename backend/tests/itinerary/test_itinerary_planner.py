@@ -33,13 +33,13 @@ from backend.schemas.itinerary import ItineraryItemType
 from backend.schemas.planner import DayPlan, ItineraryDraft
 from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
-from backend.services.attraction_service import AttractionService
-from backend.services.budget_service import BudgetService
-from backend.services.itinerary_service import ItineraryService
-from backend.services.itinerary_builder import build_itinerary
-from backend.services.restaurant_service import RestaurantService
-from backend.services.route_service import RouteService
-from backend.services.weather_service import WeatherService
+from backend.services.places.attraction_service import AttractionService
+from backend.services.finance.budget_service import BudgetService
+from backend.services.planning.itinerary_service import ItineraryService
+from backend.services.planning.itinerary_builder import build_itinerary
+from backend.services.places.restaurant_service import RestaurantService
+from backend.services.transport.route_service import RouteService
+from backend.services.weather.weather_service import WeatherService
 
 
 @pytest.fixture()
@@ -84,7 +84,7 @@ class _FixedPlanner:
 
 def test_framework_imports_work() -> None:
     """关键模块可以 import，不依赖 TODO 是否填充。"""
-    from backend.services.itinerary_builder import build_day, build_itinerary
+    from backend.services.planning.itinerary_builder import build_day, build_itinerary
 
     assert callable(build_day)
     assert callable(build_itinerary)

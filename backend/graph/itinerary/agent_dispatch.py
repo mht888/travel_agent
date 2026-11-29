@@ -27,13 +27,13 @@ from backend.schemas.agent_protocol import (
     ResultT,
 )
 from backend.schemas.transport_quote import TransportQuote
-from backend.conversation.conversation_store import ContextStorageError
-from backend.observability.event_logging import bind_log_context, log_event
-from backend.observability.usage import usage_attribution
+from backend.services.conversation.conversation_store import ContextStorageError
+from backend.services.observability.event_logging import bind_log_context, log_event
+from backend.services.observability.usage import usage_attribution
 
 logger = logging.getLogger("backend.graph.itinerary_workflow")
 RequestT = TypeVar("RequestT", bound=AgentRequest)
-AGENT_TASK_TIMEOUT_SECONDS = 300
+AGENT_TASK_TIMEOUT_SECONDS = 420
 _RETRYABLE_CODES = {"timeout", "rate_limit", "mcp_unavailable", "upstream_bad_response"}
 
 

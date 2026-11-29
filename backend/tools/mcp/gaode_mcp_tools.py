@@ -50,8 +50,8 @@ from pydantic import BaseModel, Field
 
 from backend.config import Settings, get_settings
 from backend.schemas.common import GeoPoint
-from backend.observability.event_logging import observe_provider_call
-from backend.observability.usage import count_external_request
+from backend.services.observability.event_logging import observe_provider_call
+from backend.services.observability.usage import count_external_request
 from backend.tools.tool_results import (
     dump_payload,
     error_result,

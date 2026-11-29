@@ -13,13 +13,13 @@ from langchain_core.runnables import Runnable
 from openai import APITimeoutError
 from pydantic import BaseModel
 
-from backend.observability.model_usage import model_usage_options
+from backend.services.observability.model_usage import model_usage_options
 from backend.config import Settings, get_settings
 from backend.schemas.attraction import Attraction, default_duration_minutes
 from backend.schemas.common import DataStatus, GeoPoint, Provenance
 from backend.schemas.ranking import RankingItem
 from backend.schemas.restaurant import Restaurant
-from backend.services.restaurant_assembly import restaurant_from_summary
+from backend.services.places.restaurant_assembly import restaurant_from_summary
 from backend.tools.mcp.gaode_mcp_tools import (
     McpToolCaller, build_poi_detail_summary, get_gaode_mcp_client, parse_geocode_location,
 )

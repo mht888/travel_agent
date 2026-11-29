@@ -43,7 +43,7 @@ DEVIATION_BLOCK = Decimal("0.15")
 # 超过 7 天未更新的快照不再参与换算，避免用过期汇率做预算。
 SNAPSHOT_MAX_AGE_DAYS = 7
 
-_DEFAULT_DATA_ROOT = Path(__file__).resolve().parents[2] / "data" / "fx"
+_DEFAULT_DATA_ROOT = Path(__file__).resolve().parents[3] / "data" / "fx"
 
 
 class FXStorageError(RuntimeError):

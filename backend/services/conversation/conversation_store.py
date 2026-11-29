@@ -17,7 +17,7 @@ from langchain_core.messages import BaseMessage, message_to_dict
 from backend.schemas.trip import TripRequirements
 
 logger = logging.getLogger(__name__)
-CONVERSATIONS_ROOT = Path(__file__).resolve().parents[2] / "conversations"
+CONVERSATIONS_ROOT = Path(__file__).resolve().parents[3] / "conversations"
 _FILE_LOCK = Lock()
 
 

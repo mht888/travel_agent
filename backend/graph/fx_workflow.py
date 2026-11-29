@@ -40,7 +40,7 @@ from backend.agents.fx_agent import build_system_prompt, create_fx_agent
 from backend.graph.fx_state import FXAgentState
 from backend.graph.nodes import create_agent_node, create_tool_node
 from backend.providers.fx_provider import ExchangeRateProviderError
-from backend.services.fx_service import (
+from backend.services.finance.fx_service import (
     FXService,
     FXStorageError,
     FXValidationError,

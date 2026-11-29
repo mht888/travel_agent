@@ -10,7 +10,7 @@ import pytest
 from backend.providers.mock_provider import TOKYO_ATTRACTIONS, MockRouteProvider
 from backend.schemas.attraction import Attraction
 from backend.schemas.common import DataStatus, TransportMode
-from backend.services.route_service import RouteService
+from backend.services.transport.route_service import RouteService
 
 
 def _service() -> RouteService:

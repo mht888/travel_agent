@@ -12,7 +12,7 @@ from backend.schemas.attraction import Attraction
 from backend.schemas.common import Money, Provenance
 from backend.schemas.itinerary import Itinerary, ItineraryDay, ItineraryItem, ItineraryItemType
 from backend.schemas.trip import TripRequirements
-from backend.services.budget_service import _typed_item_cost_usd
+from backend.services.finance.budget_service import _typed_item_cost_usd
 from backend.tools import attraction_ticket_tools as tools
 
 

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, call
 import pytest
 
 from backend.schemas.weather import WeatherCondition
-from backend.services.trip_data import GaodeTripData
+from backend.services.planning.trip_data import GaodeTripData
 from backend.tools.mcp.gaode_mcp_tools import GaodeMcpClient, create_gaode_mcp_tool
 
 

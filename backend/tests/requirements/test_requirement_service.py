@@ -27,7 +27,7 @@ from backend.schemas import (
     TripRequirementDraft,
     TravelStyle,
 )
-from backend.services.requirement_service import (
+from backend.services.planning.requirement_service import (
     RequirementService,
     get_requirement_service,
 )

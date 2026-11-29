@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-LOG_ROOT = Path(__file__).resolve().parents[2] / "logs"
+LOG_ROOT = Path(__file__).resolve().parents[3] / "logs"
 _context: ContextVar[dict[str, str | int]] = ContextVar("event_log_context", default={})
 _event_logger = logging.getLogger("backend.events")
 _minimum_level = logging.INFO

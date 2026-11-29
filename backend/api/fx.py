@@ -14,7 +14,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, status
 from backend.config import get_settings
 from backend.graph.fx_workflow import FXAgentOutcome
 from backend.scheduler import JOB_ID, execute_refresh
-from backend.services.fx_service import FXStorageError, get_fx_service
+from backend.services.finance.fx_service import FXStorageError, get_fx_service
 
 router = APIRouter(prefix="/fx", tags=["fx"])
 

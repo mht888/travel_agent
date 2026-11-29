@@ -28,8 +28,8 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
 from backend.config import get_settings
-from backend.observability.event_logging import observe_provider_call
-from backend.observability.usage import count_external_request
+from backend.services.observability.event_logging import observe_provider_call
+from backend.services.observability.usage import count_external_request
 
 logger = logging.getLogger(__name__)
 

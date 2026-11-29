@@ -250,7 +250,7 @@ def _selection_cache(ctx: ToolContext) -> Any:
 
 def _build_bocha(ctx: ToolContext) -> list[BaseTool]:
     from backend.cache.pool_cache import WebSearchResultCache
-    from backend.tools.bocha_mcp_tools import create_bocha_mcp_tools
+    from backend.tools.mcp.bocha_mcp_tools import create_bocha_mcp_tools
 
     if ctx.bocha_result_cache is None:
         ctx.bocha_result_cache = WebSearchResultCache()
@@ -290,7 +290,7 @@ def _build_rank_pool(ctx: ToolContext) -> list[BaseTool]:
 
 
 def _build_gaode_mcp(ctx: ToolContext) -> list[BaseTool]:
-    from backend.tools.gaode_mcp_tools import create_gaode_mcp_tools
+    from backend.tools.mcp.gaode_mcp_tools import create_gaode_mcp_tools
 
     return create_gaode_mcp_tools(
         caller=ctx.gaode_mcp_caller,
@@ -307,13 +307,13 @@ def _build_fx(ctx: ToolContext) -> list[BaseTool]:
 
 
 def _build_flight_web(_ctx: ToolContext) -> list[BaseTool]:
-    from backend.tools.flight_web_tools import search_flights_web
+    from backend.tools.transport.flight_web_tools import search_flights_web
 
     return [search_flights_web]
 
 
 def _build_train_web(_ctx: ToolContext) -> list[BaseTool]:
-    from backend.tools.train_web_tools import search_trains_web
+    from backend.tools.transport.train_web_tools import search_trains_web
 
     return [search_trains_web]
 
@@ -338,13 +338,6 @@ TOOL_GROUPS: dict[str, Callable[[ToolContext], list[BaseTool]]] = {
 
 
 # ---------------------------- 对外 API ----------------------------
-
-
-def get_tool_spec(name: str) -> ToolSpec:
-    try:
-        return TOOL_SPECS[name]
-    except KeyError as exc:
-        raise KeyError(f"未注册的工具：{name}") from exc
 
 
 def _enabled_for(spec: ToolSpec, ctx: ToolContext) -> bool:

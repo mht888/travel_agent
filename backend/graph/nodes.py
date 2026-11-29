@@ -9,8 +9,8 @@ from langchain_core.tools import BaseTool
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
-from backend.services.context_compact import CHILD_CONTEXT_BUDGET, CompactState, ContextCompactor
-from backend.services.conversation_store import active_child_task, active_run_archive
+from backend.conversation.context_compact import CHILD_CONTEXT_BUDGET, CompactState, ContextCompactor
+from backend.conversation.conversation_store import active_child_task, active_run_archive
 
 
 class ToolCallingState(TypedDict, total=False):

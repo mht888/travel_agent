@@ -306,8 +306,3 @@ def create_travel_tools(
         _build_get_route_matrix(attraction_service, route_service),
         _build_get_weather(weather_service),
     ]
-
-
-def get_travel_tools() -> list[BaseTool]:
-    """基础旅行工具集。每次返回新实例，可安全修改。"""
-    return create_travel_tools()

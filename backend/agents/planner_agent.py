@@ -18,6 +18,7 @@ from typing import Protocol
 
 from langchain_core.runnables import Runnable
 
+from backend.observability.model_usage import model_usage_options
 from backend.config import Settings
 from backend.schemas.attraction import Attraction
 from backend.schemas.planner import DayPlan, ItineraryDraft
@@ -258,9 +259,10 @@ def create_planner_runnable(settings: Settings) -> Runnable:
     llm = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("planner"),
         # 保留一点组合灵活性，但不至于乱排；完全 0 容易每次都同一个顺序
         temperature=0.2,
+        **model_usage_options(settings.openai_base_url, "Planner"),
     )
     return llm.with_structured_output(ItineraryDraft, method="json_mode")
 

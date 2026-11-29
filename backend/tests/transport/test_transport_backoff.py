@@ -5,15 +5,15 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from backend.agents import transport_quote_agent
-from backend.graph.autonomous_itinerary import ItinerarySession
-from backend.graph.itinerary_workflow import _teammate_roles
-from backend.graph.teammate_runtime import TeammateRuntime
+from backend.graph.itinerary.autonomous_itinerary import ItinerarySession
+from backend.graph.itinerary.itinerary_workflow import _teammate_roles
+from backend.graph.itinerary.teammate_runtime import TeammateRuntime
 from backend.schemas.agent_protocol import AssignmentInputs, FlightTicketRequest
 from backend.schemas.transport_quote import FlightQuery, TrainQuery
 from backend.schemas.trip import TripRequirements
-from backend.services import conversation_store
-from backend.services.conversation_store import ConversationStore, ItineraryRunArchive
-from backend.tools import flight_web_tools, train_web_tools
+from backend.conversation import conversation_store
+from backend.conversation.conversation_store import ConversationStore, ItineraryRunArchive
+from backend.tools.transport import flight_web_tools, train_web_tools
 
 
 def test_train_backoff_notifies_lead_and_keeps_original_link_after_three_visits(monkeypatch, tmp_path):

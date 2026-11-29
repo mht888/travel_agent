@@ -10,10 +10,13 @@ from langchain_core.tools import ToolException
 from langchain_openai import ChatOpenAI
 from pydantic import ValidationError
 
+from backend.observability.event_logging import log_event
+from backend.observability.model_usage import model_usage_options
+from backend.observability.usage import usage_attribution
 from backend.agents.attraction_ticket_agent import apply_ticket_results, collect_ticket_visits, merge_ticket_results
 from backend.agents.transport_quote_agent import manual_lookup_quote
 from backend.config import Settings
-from backend.graph.itinerary_workflow import (
+from backend.graph.itinerary.itinerary_workflow import (
     _teammate_roles,
     attach_budget,
     attach_hotels,
@@ -22,7 +25,7 @@ from backend.graph.itinerary_workflow import (
     query_routes,
     query_weather,
 )
-from backend.graph.teammate_runtime import TeammateRuntime, summarize_receipt
+from backend.graph.itinerary.teammate_runtime import TeammateRuntime, summarize_receipt
 from backend.schemas.agent_protocol import (
     AgentName,
     AgentReceipt,
@@ -41,14 +44,14 @@ from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
 from backend.schemas.transport_quote import FlightQuery, TrainQuery, TransportQuote
 from backend.schemas.weather import WeatherForecast
-from backend.services.context_compact import LEAD_CONTEXT_BUDGET, CompactState, ContextCompactor
-from backend.services.conversation_store import ContextStorageError, ItineraryRunArchive
+from backend.conversation.context_compact import LEAD_CONTEXT_BUDGET, CompactState, ContextCompactor
+from backend.conversation.conversation_store import ContextStorageError, ItineraryRunArchive
 from backend.services.itinerary_builder import build_itinerary
 from backend.services.meal_planning import add_breakfast_and_dinner
 from backend.services.trip_data import GaodeTripData
-from backend.services.travel_memory import remember_travel_preferences
+from backend.conversation.travel_memory import remember_travel_preferences
 from backend.tools.registry import ToolContext, get_profile_tools
-from backend.tools.flight_web_tools import airport_code, build_search_url
+from backend.tools.transport.flight_web_tools import airport_code, build_search_url
 from backend.tools.tool_results import dump_payload, error_result
 
 logger = logging.getLogger("backend.graph.itinerary_workflow.lead")
@@ -462,8 +465,9 @@ async def run_autonomous_itinerary(
 ) -> Itinerary | None:
     """自由调用已绑定的工具，在时限内返回通过校验的行程。"""
     model = ChatOpenAI(
-        api_key=settings.openai_api_key, base_url=settings.openai_base_url, model=settings.openai_model,
+        api_key=settings.openai_api_key, base_url=settings.openai_base_url, model=settings.model_for("lead"),
         timeout=settings.openai_timeout_seconds, max_retries=0, temperature=0,
+        **model_usage_options(settings.openai_base_url, "LeadDecision"),
     )
     async with asyncio.timeout(MAX_SECONDS), TeammateRuntime(run_id, _teammate_roles(), archive=archive) as team:
         session = ItinerarySession(trip, data, team, archive)
@@ -491,7 +495,8 @@ async def run_autonomous_itinerary(
                 append_message(reply)
                 for call in reply.tool_calls:
                     tool = by_name.get(call["name"])
-                    logger.info("run=%s path=autonomous tool=%s", run_id, tool.name if tool else "unknown")
+                    log_event(logger, logging.INFO, "agent.tool.started", "主 Agent 调用工具",
+                              run_id=run_id, agent="lead", tool=tool.name if tool else "unknown")
                     output = await tool.ainvoke(call["args"]) if tool else error_result("unknown_tool", "工具未注册")
                     append_message(ToolMessage(
                         content=dump_payload(output) if isinstance(output, dict) else str(output),
@@ -508,5 +513,6 @@ async def run_autonomous_itinerary(
     if session.submitted is None:
         logger.info("run=%s 主 Agent 未在工具调用范围内提交行程", run_id)
     elif settings.travel_memory_enabled and archive is not None:
-        await remember_travel_preferences(model, archive, settings.travel_memory_path)
+        with usage_attribution(stage="TravelPreferences"):
+            await remember_travel_preferences(model, archive, settings.travel_memory_path)
     return session.submitted

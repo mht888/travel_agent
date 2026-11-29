@@ -23,6 +23,7 @@ from langchain_core.messages import SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 
+from backend.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.schemas.common import Money
 from backend.tools.registry import (
@@ -166,9 +167,10 @@ def create_restaurant_agent(
     llm: BaseChatModel = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("restaurant"),
         # 餐厅推荐允许一定表述自由度，但事实字段仍以工具为准
         temperature=0.2,
+        **model_usage_options(settings.openai_base_url, "RestaurantSelection"),
     )
     return llm.bind_tools(tools)
 

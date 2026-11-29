@@ -18,6 +18,13 @@ from backend.config import get_settings  # noqa: E402
 get_settings.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def isolate_event_logs(tmp_path, monkeypatch):
+    from backend.observability import event_logging
+
+    monkeypatch.setattr(event_logging, "LOG_ROOT", tmp_path / "logs")
+
+
 @pytest.fixture
 def budget_fx_file(tmp_path, monkeypatch):
     """用固定测试汇率写入临时快照，避免预算测试依赖同步时间。"""

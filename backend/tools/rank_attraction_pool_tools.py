@@ -23,6 +23,7 @@ from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
+from backend.observability.model_usage import model_usage_options
 from backend.cache.pool_cache import AttractionPoolCache
 from backend.config import Settings, get_settings
 from backend.schemas.ranking import AttractionRanking, RankingItem
@@ -201,9 +202,10 @@ def _build_rank_runnable(settings: Settings) -> Runnable:
     llm = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("attraction"),
         temperature=0.0,
         timeout=settings.attraction_ranking_timeout_seconds,
+        **model_usage_options(settings.openai_base_url, "AttractionRanking"),
     )
     return llm.with_structured_output(_RawRanking, method="json_mode").with_config(
         metadata={"usage_stage": "AttractionRanking"}

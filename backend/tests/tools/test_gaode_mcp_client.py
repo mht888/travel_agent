@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 from backend.graph.hotel_workflow import _hotels_from_messages
 from backend.graph.restaurant_workflow import _restaurants_from_messages
-from backend.tools.gaode_mcp_tools import GaodeMcpClient, create_gaode_mcp_tool
+from backend.tools.mcp.gaode_mcp_tools import GaodeMcpClient, create_gaode_mcp_tool
 
 
 def test_gaode_request_limit_is_shared_by_all_actions(monkeypatch) -> None:

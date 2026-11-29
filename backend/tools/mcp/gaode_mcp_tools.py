@@ -50,7 +50,8 @@ from pydantic import BaseModel, Field
 
 from backend.config import Settings, get_settings
 from backend.schemas.common import GeoPoint
-from backend.services.usage import count_external_request
+from backend.observability.event_logging import observe_provider_call
+from backend.observability.usage import count_external_request
 from backend.tools.tool_results import (
     dump_payload,
     error_result,
@@ -269,15 +270,16 @@ class GaodeMcpClient:
             if session is None:
                 raise GaodeMcpError("高德 MCP 会话不可用", retryable=True)
             try:
-                result = await self._dispatch(session, name, arguments)
-                payload = _result_payload(result)
-                if not (getattr(result, "is_error", False) or getattr(result, "isError", False)):
-                    return payload
-                message = str(payload)
-                raise GaodeMcpError(
-                    f"高德 MCP {name} 返回错误：{message}",
-                    retryable=_QPS_HINT in message or "connection closed" in message.casefold(),
-                )
+                with observe_provider_call(logger, "gaode_mcp", name):
+                    result = await self._dispatch(session, name, arguments)
+                    payload = _result_payload(result)
+                    if not (getattr(result, "is_error", False) or getattr(result, "isError", False)):
+                        return payload
+                    message = str(payload)
+                    raise GaodeMcpError(
+                        f"高德 MCP {name} 返回错误：{message}",
+                        retryable=_QPS_HINT in message or "connection closed" in message.casefold(),
+                    )
             except GaodeMcpError as exc:
                 message = str(exc)
                 if reconnect and "connection closed" in message.casefold():

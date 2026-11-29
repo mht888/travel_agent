@@ -9,7 +9,7 @@ from urllib.parse import urlencode, urlsplit
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
-from backend.tools.flight_web_tools import open_browser_page
+from backend.tools.transport.flight_web_tools import open_browser_page
 
 
 ENDPOINT = "https://sg.trip.com/chinaflights/showfarefirst"

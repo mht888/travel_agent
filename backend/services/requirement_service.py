@@ -157,7 +157,7 @@ def get_requirement_service() -> RequirementService:
     return RequirementService(
         extractor=RequirementAgent(
             client=client,
-            model=settings.openai_model,
+            model=settings.model_for("requirement"),
             fallback=fallback,
         )
     )

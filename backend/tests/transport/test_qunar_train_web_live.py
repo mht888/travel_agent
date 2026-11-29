@@ -23,7 +23,7 @@ from openai import APIConnectionError, APITimeoutError
 from pydantic import BaseModel, Field
 
 from backend.config import get_settings
-from backend.tools.flight_web_tools import open_browser_page
+from backend.tools.transport.flight_web_tools import open_browser_page
 
 if TYPE_CHECKING:
     from playwright.async_api import ElementHandle, Page

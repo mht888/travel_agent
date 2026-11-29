@@ -11,7 +11,7 @@ from langchain_core.messages import AIMessage, ToolMessage, messages_from_dict
 from langchain_core.tools import ToolException
 
 from backend.config import Settings
-from backend.graph import autonomous_itinerary, itinerary_workflow
+from backend.graph.itinerary import autonomous_itinerary, itinerary_workflow
 from backend.graph.selection_workflow import SelectionOutcome
 from backend.schemas.agent_protocol import AssignmentInputs
 from backend.schemas.attraction import Attraction
@@ -19,9 +19,9 @@ from backend.schemas.common import GeoPoint, Provenance, TransportMode
 from backend.schemas.itinerary import Itinerary, ItineraryDay, ItineraryItem
 from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
-from backend.services import conversation_store, travel_memory
-from backend.services.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive
-from backend.tools import flight_web_tools, train_web_tools
+from backend.conversation import conversation_store, travel_memory
+from backend.conversation.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive
+from backend.tools.transport import flight_web_tools, train_web_tools
 
 
 @pytest.mark.parametrize("memory_fails", [False, True])
@@ -40,13 +40,12 @@ def test_primary_agent_dispatches_freely_and_submits_without_workflow(monkeypatc
     memory_path.write_text(json.dumps({"travel_style": "轻松"}), encoding="utf-8")
     monkeypatch.setenv("TRAVEL_MEMORY_ENABLED", "true")
     monkeypatch.setenv("TRAVEL_MEMORY_PATH", str(memory_path))
-    settings = Settings(openai_api_key="test-key", _env_file=None)
+    settings = Settings(openai_api_key="test-key", openai_model="test-model", _env_file=None)
     conversation.append("user_message", {"message": "以后带父母出游，每天最多排两个景点"}, turn_id="earlier")
     conversation.append("user_message", {"message": "这次去成都玩一天"}, turn_id="turn-1")
     compiled_workflow = AsyncMock()
     monkeypatch.setattr(itinerary_workflow, "run_itinerary_workflow", compiled_workflow)
     monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: settings)
-    monkeypatch.setattr(itinerary_workflow, "configure_itinerary_logging", lambda _: None)
     monkeypatch.setattr(autonomous_itinerary, "MAX_SECONDS", 5)
     monkeypatch.setattr(
         autonomous_itinerary, "_teammate_roles",
@@ -245,8 +244,7 @@ def test_context_write_error_does_not_run_fallback(monkeypatch, tmp_path):
     monkeypatch.setattr(conversation_store, "CONVERSATIONS_ROOT", tmp_path)
     conversation = ConversationStore(uuid4())
     trip = TripRequirements(destination="成都", origin="深圳", duration_days=1)
-    monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: Settings(openai_api_key="test-key", _env_file=None))
-    monkeypatch.setattr(itinerary_workflow, "configure_itinerary_logging", lambda _: None)
+    monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: Settings(openai_api_key="test-key", openai_model="test-model", _env_file=None))
     monkeypatch.setattr(itinerary_workflow, "_trip_data", lambda _: None)
     monkeypatch.setattr(autonomous_itinerary, "ChatOpenAI", lambda **_: SimpleNamespace(bind_tools=lambda _: None))
     fallback = AsyncMock()
@@ -290,7 +288,6 @@ def test_unavailable_primary_runs_workflow_fallback(monkeypatch, tmp_path, case)
     monkeypatch.setattr(autonomous_itinerary, "run_autonomous_itinerary", primary)
     monkeypatch.setattr(itinerary_workflow, "run_itinerary_workflow", fallback)
     monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: settings)
-    monkeypatch.setattr(itinerary_workflow, "configure_itinerary_logging", lambda _: None)
 
     result = asyncio.run(itinerary_workflow.run_itinerary(trip, conversation=conversation, turn_id="turn-1"))
 
@@ -313,11 +310,10 @@ def test_unavailable_primary_runs_workflow_fallback(monkeypatch, tmp_path, case)
 
 def test_real_primary_timeout_closes_teammates_and_keeps_manual_link(monkeypatch):
     trip = TripRequirements(destination="成都", origin="深圳", duration_days=1)
-    settings = Settings(openai_api_key="test-key", _env_file=None)
+    settings = Settings(openai_api_key="test-key", openai_model="test-model", _env_file=None)
     started = asyncio.Event()
     stopped = asyncio.Event()
     monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: settings)
-    monkeypatch.setattr(itinerary_workflow, "configure_itinerary_logging", lambda _: None)
     monkeypatch.setattr(autonomous_itinerary, "MAX_SECONDS", 0.5)
 
     train_query = {"origin": "深圳", "destination": "成都", "departure": "2026-12-10"}

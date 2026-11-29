@@ -17,7 +17,9 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from time import perf_counter
 from typing import Awaitable, Callable, Literal
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -26,6 +28,7 @@ from apscheduler.triggers.date import DateTrigger
 
 from backend.config import get_settings
 from backend.graph.fx_workflow import FXAgentOutcome, run_fx_agent
+from backend.observability.event_logging import bind_log_context, current_trace_id, log_event
 from backend.services.fx_service import FXService, FXStorageError, get_fx_service
 
 logger = logging.getLogger(__name__)
@@ -142,6 +145,30 @@ async def execute_refresh(
     agent_runner: AgentRunner = run_fx_agent,
     force: bool = False,
     now: datetime | None = None,
+) -> RefreshResult:
+    """统一记录手动刷新、定时刷新及启动补偿的执行结果。"""
+    started = perf_counter()
+    with bind_log_context(trace_id=current_trace_id() or uuid4().hex):
+        try:
+            result = await _execute_refresh(service, agent_runner=agent_runner, force=force, now=now)
+        except Exception as exc:
+            log_event(logger, logging.ERROR, "fx.refresh.completed", "汇率刷新失败",
+                      status="failed", error_code=type(exc).__name__, job_id=JOB_ID,
+                      duration_ms=round((perf_counter() - started) * 1000, 2))
+            raise
+        level = logging.INFO if result.status == "ok" or result.status.startswith("skipped") else logging.WARNING
+        log_event(logger, level, "fx.refresh.completed", "汇率刷新结束",
+                  status=result.status, job_id=JOB_ID,
+                  duration_ms=round((perf_counter() - started) * 1000, 2))
+        return result
+
+
+async def _execute_refresh(
+    service: FXService | None,
+    *,
+    agent_runner: AgentRunner,
+    force: bool,
+    now: datetime | None,
 ) -> RefreshResult:
     """执行一次刷新：抢锁 → 判断新鲜度 → 调 Agent → 释放锁。
 

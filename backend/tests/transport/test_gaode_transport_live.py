@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 from dotenv import load_dotenv
 
-from backend.tools.gaode_mcp_tools import (
+from backend.tools.mcp.gaode_mcp_tools import (
     close_gaode_mcp_client,
     create_gaode_mcp_tool,
 )

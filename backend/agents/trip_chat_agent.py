@@ -8,6 +8,7 @@ from functools import lru_cache
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
+from backend.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.schemas.city import CITY_ALIASES, canonical_city_name, require_origin_city
 from backend.schemas.trip_chat import ChatIntent, TripChatRequest
@@ -156,8 +157,9 @@ def get_trip_chat_agent() -> TripChatAgent:
         return TripChatAgent()
     try:
         return TripChatAgent(ChatOpenAI(
-            api_key=settings.openai_api_key, base_url=settings.openai_base_url, model=settings.openai_model,
+            api_key=settings.openai_api_key, base_url=settings.openai_base_url, model=settings.model_for("trip_chat"),
             timeout=settings.openai_timeout_seconds, max_retries=0, temperature=0,
+            **model_usage_options(settings.openai_base_url, "TripChat"),
         ))
     except Exception as exc:
         logger.warning("旅行对话模型初始化失败：%s", type(exc).__name__)

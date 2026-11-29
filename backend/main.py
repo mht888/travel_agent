@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.errors import ServerErrorMiddleware
 
 from backend.api.fx import router as fx_router
 from backend.api.health import router as health_router
@@ -22,9 +23,10 @@ from backend.api.trip import restaurant_router
 from backend.api.trip import router as trip_router
 from backend.config import get_settings
 from backend.errors import TravelAgentError
+from backend.observability.event_logging import RequestLoggingMiddleware, configure_event_logging, log_event
 from backend.scheduler import build_scheduler, run_startup_catch_up
-from backend.tools.bocha_mcp_tools import close_bocha_mcp_client
-from backend.tools.gaode_mcp_tools import close_gaode_mcp_client
+from backend.tools.mcp.bocha_mcp_tools import close_bocha_mcp_client
+from backend.tools.mcp.gaode_mcp_tools import close_gaode_mcp_client
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,7 @@ logger = logging.getLogger(__name__)
 def create_app() -> FastAPI:
     """应用工厂。测试里可以创建独立实例，避免状态串味。"""
     settings = get_settings()
+    configure_event_logging(settings.log_level)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -81,6 +84,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Request-ID"],
     )
 
     app.include_router(health_router, prefix=settings.api_prefix)
@@ -95,23 +99,27 @@ def create_app() -> FastAPI:
         request: Request, exc: TravelAgentError
     ) -> JSONResponse:
         """业务异常统一成 {"error": {"code", "message"}}，前端只依赖这一种形状。"""
-        logger.warning("业务异常 %s %s: %s", request.method, request.url.path, exc.code)
+        log_event(logger, logging.WARNING, "http.business_error", "请求触发业务异常", error_code=exc.code)
         return JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": exc.code, "message": exc.message}},
         )
 
-    @app.exception_handler(Exception)
     async def handle_unexpected_error(
         request: Request, exc: Exception
     ) -> JSONResponse:
         """兜底异常。prod 不返回细节，避免泄漏内部实现。"""
-        logger.exception("未处理异常 %s %s", request.method, request.url.path)
+        trace_id = getattr(request.state, "trace_id", None)
         message = str(exc) if settings.debug else "服务器内部错误"
         return JSONResponse(
             status_code=500,
             content={"error": {"code": "internal_error", "message": message}},
+            headers={"X-Request-ID": trace_id} if trace_id else None,
         )
+
+    # Keep error responses inside the request trace, including Starlette debug responses.
+    app.add_middleware(ServerErrorMiddleware, handler=handle_unexpected_error, debug=settings.debug)
+    app.add_middleware(RequestLoggingMiddleware)
 
     return app
 

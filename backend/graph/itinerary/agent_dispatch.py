@@ -27,7 +27,9 @@ from backend.schemas.agent_protocol import (
     ResultT,
 )
 from backend.schemas.transport_quote import TransportQuote
-from backend.services.conversation_store import ContextStorageError
+from backend.conversation.conversation_store import ContextStorageError
+from backend.observability.event_logging import bind_log_context, log_event
+from backend.observability.usage import usage_attribution
 
 logger = logging.getLogger("backend.graph.itinerary_workflow")
 RequestT = TypeVar("RequestT", bound=AgentRequest)
@@ -180,10 +182,17 @@ async def dispatch_agent(
     started = perf_counter()
 
     async def attempt(current: RequestT, timeout: float) -> AgentReceipt[ResultT]:
-        logger.info("run_id=%s request_id=%s attempt=%s agent=%s event=dispatch", *_identity(current))
+        attempt_started = perf_counter()
+        fields = {"run_id": current.run_id, "agent_request_id": current.request_id, "agent": current.agent}
+        log_event(logger, logging.INFO, "agent.dispatch.started", "开始执行 Agent 任务",
+                  attempt=current.attempt, **fields)
         try:
             async with asyncio.timeout(timeout):
-                reply = await invoke(current)
+                with (
+                    usage_attribution(**fields, attempt=current.attempt),
+                    bind_log_context(**fields, attempt=current.attempt),
+                ):
+                    reply = await invoke(current)
             payload = reply.model_dump() if isinstance(reply, BaseModel) else reply
             receipt = receipt_type.model_validate(payload)
             if _identity(receipt) != _identity(current):
@@ -191,7 +200,15 @@ async def dispatch_agent(
                     receipt_type, current, "failed",
                     issues=[AgentIssue(code="invalid_receipt", message="回执与发出的请求不匹配")],
                 )
-        except ContextStorageError:
+        except (ContextStorageError, asyncio.CancelledError) as exc:
+            cancelled = isinstance(exc, asyncio.CancelledError)
+            log_event(
+                logger, logging.INFO if cancelled else logging.ERROR,
+                "agent.dispatch.completed", "Agent 任务中断",
+                attempt=current.attempt, status="cancelled" if cancelled else "failed",
+                error_code=type(exc).__name__, duration_ms=round((perf_counter() - attempt_started) * 1000, 2),
+                **fields,
+            )
             raise
         except Exception as exc:
             if isinstance(exc, (TimeoutError, TimeoutException, APITimeoutError)):
@@ -202,11 +219,14 @@ async def dispatch_agent(
                 issue = AgentIssue(code="invalid_receipt", message="子任务数据未通过协议校验")
             else:
                 issue = AgentIssue(code="agent_failed", message=f"子任务异常（{type(exc).__name__}）")
-                logger.exception("run_id=%s request_id=%s attempt=%s agent=%s", *_identity(current))
+                log_event(logger, logging.ERROR, "agent.dispatch.error", "Agent 任务发生异常",
+                          attempt=current.attempt, error_code=type(exc).__name__, exc_info=True, **fields)
             receipt = make_receipt(receipt_type, current, "failed", issues=[issue])
-        logger.info(
-            "run_id=%s request_id=%s attempt=%s agent=%s status=%s issue_codes=%s",
-            *_identity(receipt), receipt.status, [issue.code for issue in receipt.issues],
+        log_event(
+            logger, logging.WARNING if receipt.status == "failed" else logging.INFO,
+            "agent.dispatch.completed", "Agent 任务结束",
+            attempt=current.attempt, status=receipt.status, issue_codes=[issue.code for issue in receipt.issues],
+            duration_ms=round((perf_counter() - attempt_started) * 1000, 2), **fields,
         )
         return receipt
 

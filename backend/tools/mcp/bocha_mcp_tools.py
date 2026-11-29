@@ -28,7 +28,8 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
 from backend.config import get_settings
-from backend.services.usage import count_external_request
+from backend.observability.event_logging import observe_provider_call
+from backend.observability.usage import count_external_request
 
 logger = logging.getLogger(__name__)
 
@@ -185,36 +186,37 @@ class BochaMcpClient:
         if session is None:
             raise BochaMcpError("博查 MCP 会话不可用", retryable=True)
 
-        async with self._semaphore:
-            count_external_request("bocha_mcp")
-            try:
-                result = await asyncio.wait_for(
-                    session.call_tool(
-                        name,
-                        arguments,
-                        read_timeout_seconds=self._timeout,
-                    ),
-                    self._timeout + 5,
-                )
-            except asyncio.TimeoutError as exc:
-                raise BochaMcpError(
-                    f"博查 MCP {name} 超时（{self._timeout:.0f}s）",
-                    retryable=True,
-                ) from exc
-            except Exception as exc:  # noqa: BLE001
-                # 远程会话可能已经断开，下一次调用重新建立
-                self._session = None
-                raise BochaMcpError(
-                    f"博查 MCP {name} 调用失败：{type(exc).__name__}: {exc}",
-                    retryable=True,
-                ) from exc
+        with observe_provider_call(logger, "bocha_mcp", name):
+            async with self._semaphore:
+                count_external_request("bocha_mcp")
+                try:
+                    result = await asyncio.wait_for(
+                        session.call_tool(
+                            name,
+                            arguments,
+                            read_timeout_seconds=self._timeout,
+                        ),
+                        self._timeout + 5,
+                    )
+                except asyncio.TimeoutError as exc:
+                    raise BochaMcpError(
+                        f"博查 MCP {name} 超时（{self._timeout:.0f}s）",
+                        retryable=True,
+                    ) from exc
+                except Exception as exc:  # noqa: BLE001
+                    # 远程会话可能已经断开，下一次调用重新建立
+                    self._session = None
+                    raise BochaMcpError(
+                        f"博查 MCP {name} 调用失败：{type(exc).__name__}: {exc}",
+                        retryable=True,
+                    ) from exc
 
-        payload = _result_payload(result)
-        if getattr(result, "is_error", False):
-            raise BochaMcpError(
-                f"博查 MCP {name} 返回错误：{payload}", retryable=False
-            )
-        return payload
+            payload = _result_payload(result)
+            if getattr(result, "is_error", False):
+                raise BochaMcpError(
+                    f"博查 MCP {name} 返回错误：{payload}", retryable=False
+                )
+            return payload
 
     async def aclose(self) -> None:
         self._stop.set()

@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 from dotenv import load_dotenv
 
-from backend.tools.bocha_mcp_tools import (
+from backend.tools.mcp.bocha_mcp_tools import (
     close_bocha_mcp_client,
     create_bocha_mcp_tools,
 )

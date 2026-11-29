@@ -91,7 +91,7 @@ def create_fx_agent(tools: list[BaseTool] | None = None) -> Runnable:
     llm = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("fx"),
         temperature=0.0,
     )
     return llm.bind_tools(tools)

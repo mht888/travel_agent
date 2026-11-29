@@ -88,7 +88,7 @@ def test_agent_only_executes_distinct_requested_visits_and_prices_per_traveler(m
     ]))
     monkeypatch.setattr(attraction_ticket_agent, "ChatOpenAI", lambda **kwargs: model)
     monkeypatch.setattr(attraction_ticket_agent, "get_settings", lambda: Settings(
-        openai_api_key="mock", bocha_apikey="mock", bocha_mcp_enabled=True,
+        openai_api_key="mock", openai_model="test-model", bocha_apikey="mock", bocha_mcp_enabled=True,
     ))
     monkeypatch.setattr(attraction_ticket_agent, "create_bocha_mcp_tools", lambda caller: [Mock()])
     register = Mock(return_value=tool)

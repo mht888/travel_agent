@@ -7,7 +7,7 @@ import pytest
 
 from backend.schemas.weather import WeatherCondition
 from backend.services.trip_data import GaodeTripData
-from backend.tools.gaode_mcp_tools import GaodeMcpClient, create_gaode_mcp_tool
+from backend.tools.mcp.gaode_mcp_tools import GaodeMcpClient, create_gaode_mcp_tool
 
 
 @pytest.mark.parametrize("nested_casts", [False, True])

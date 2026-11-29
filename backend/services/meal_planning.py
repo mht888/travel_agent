@@ -10,7 +10,7 @@ from backend.schemas.common import GeoPoint
 from backend.schemas.itinerary import Itinerary, ItineraryDay, ItineraryItem, ItineraryItemType, TransportLeg
 from backend.schemas.restaurant import Restaurant
 from backend.services.trip_data import GaodeTripData
-from backend.tools.gaode_mcp_tools import haversine_meters
+from backend.tools.mcp.gaode_mcp_tools import haversine_meters
 
 logger = logging.getLogger(__name__)
 Meal = Literal["breakfast", "dinner"]

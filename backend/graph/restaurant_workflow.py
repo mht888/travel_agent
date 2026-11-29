@@ -46,7 +46,7 @@ from backend.schemas.agent_protocol import AgentIssue
 from backend.schemas.common import Money
 from backend.schemas.restaurant import Restaurant
 from backend.services.restaurant_assembly import restaurant_from_summary
-from backend.tools.gaode_mcp_tools import RestaurantSummary
+from backend.tools.mcp.gaode_mcp_tools import RestaurantSummary
 from backend.tools.registry import ToolContext, build_tools
 
 logger = logging.getLogger(__name__)

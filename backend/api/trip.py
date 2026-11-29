@@ -1,13 +1,14 @@
 """旅行相关的 HTTP 接口。"""
 
+from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 
 from backend.agents.trip_chat_agent import TripChatAgent, get_trip_chat_agent, planning_message
-from backend.graph.itinerary_workflow import run_itinerary
+from backend.graph.itinerary.itinerary_workflow import run_itinerary
 from backend.schemas.attraction import AttractionSearchResponse
 from backend.schemas.itinerary import Itinerary
 from backend.schemas.requirement import RequirementExtraction, RequirementExtractionRequest
@@ -15,12 +16,14 @@ from backend.schemas.restaurant import RestaurantSearchResponse
 from backend.schemas.trip import TripRequirements
 from backend.schemas.trip_chat import TripChatRequest, TripChatResponse
 from backend.services.attraction_service import AttractionService, get_attraction_service
-from backend.services.conversation_store import ContextStorageError, ConversationStore
+from backend.conversation.conversation_store import ContextStorageError, ConversationStore
+from backend.observability.event_logging import bind_log_context
 from backend.services.requirement_service import (
     RequirementService,
     get_requirement_service,
 )
 from backend.services.restaurant_service import RestaurantService, get_restaurant_service
+from backend.observability.usage import usage_scope
 
 router = APIRouter(prefix="/attractions", tags=["attractions"])
 restaurant_router = APIRouter(prefix="/restaurants", tags=["restaurants"])
@@ -31,6 +34,14 @@ plan_router = APIRouter(prefix="/trips", tags=["planner"])
 class PlanFromTextResponse(BaseModel):
     extraction: RequirementExtraction
     itinerary: Itinerary | None = None
+
+
+async def collect_planning_usage(request: Request) -> AsyncIterator[None]:
+    with usage_scope(getattr(request.state, "trace_id", None)) as collector:
+        try:
+            yield
+        finally:
+            request.state.usage_summary = collector.summary()
 
 
 @router.get(
@@ -119,6 +130,7 @@ async def extract_requirements(
 
 @plan_router.post(
     "/plan",
+    dependencies=[Depends(collect_planning_usage)],
     response_model=Itinerary,
     summary="按结构化需求生成每日行程（LLM 排程 + Python 时间轴）",
 )
@@ -131,6 +143,7 @@ async def plan_trip(
 
 @plan_router.post(
     "/plan-from-text",
+    dependencies=[Depends(collect_planning_usage)],
     response_model=PlanFromTextResponse,
     summary="从自然语言提取需求并生成行程",
 )
@@ -145,20 +158,27 @@ async def plan_from_text(
     return PlanFromTextResponse(extraction=extraction, itinerary=itinerary)
 
 
-@plan_router.post("/chat", response_model=TripChatResponse, summary="旅行对话与行程规划")
+@plan_router.post(
+    "/chat", response_model=TripChatResponse, summary="旅行对话与行程规划",
+    dependencies=[Depends(collect_planning_usage)],
+)
 async def chat_about_trip(
     payload: TripChatRequest,
+    request: Request,
     agent: TripChatAgent = Depends(get_trip_chat_agent),
     service: RequirementService = Depends(get_requirement_service),
 ) -> TripChatResponse:
     conversation = ConversationStore(payload.session_id or uuid4())
     turn_id = uuid4().hex
-    try:
-        conversation.append("user_message", payload.model_dump(mode="json", exclude={"session_id"}), turn_id=turn_id)
-        response = await _handle_trip_chat(payload, agent, service, conversation, turn_id)
-        conversation.append("chat_response", response.model_dump(mode="json", exclude={"session_id"}), turn_id=turn_id)
-    except ContextStorageError as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="会话上下文保存失败") from exc
+    request.state.session_id = str(conversation.session_id)
+    request.state.turn_id = turn_id
+    with bind_log_context(session_id=str(conversation.session_id), turn_id=turn_id):
+        try:
+            conversation.append("user_message", payload.model_dump(mode="json", exclude={"session_id"}), turn_id=turn_id)
+            response = await _handle_trip_chat(payload, agent, service, conversation, turn_id)
+            conversation.append("chat_response", response.model_dump(mode="json", exclude={"session_id"}), turn_id=turn_id)
+        except ContextStorageError as exc:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="会话上下文保存失败") from exc
     return response
 
 

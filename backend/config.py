@@ -5,12 +5,54 @@
 - .env 按「当前工作目录」解析，所以启动命令要在 travel_agent/ 下执行。
 """
 
+from datetime import time
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+ModelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+AgentModelRole = Literal[
+    "lead", "attraction", "restaurant", "hotel", "planner", "attraction_ticket", "flight_ticket",
+    "trip_chat", "requirement", "fx",
+]
+TokenRate = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
+
+
+class TokenPrices(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input: TokenRate
+    output: TokenRate
+    cached_input: TokenRate | None = None
+
+
+class ModelPrices(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    off_peak: TokenPrices
+    peak: TokenPrices | None = None
+    peak_windows: list[tuple[time, time]] = Field(default_factory=list)
+    timezone: str = "Asia/Shanghai"
+    peak_weekdays_only: bool = False
+    exclude_china_holidays: bool = False
+
+    @model_validator(mode="after")
+    def validate_schedule(self) -> Self:
+        if bool(self.peak_windows) != (self.peak is not None):
+            raise ValueError("peak 和 peak_windows 须同时配置")
+        if any(start.tzinfo or end.tzinfo or start == end for start, end in self.peak_windows):
+            raise ValueError("peak_windows 须使用起止不同的本地时间")
+        try:
+            ZoneInfo(self.timezone)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("timezone 须使用有效的 IANA 时区") from exc
+        return self
 
 
 class Settings(BaseSettings):
@@ -27,6 +69,7 @@ class Settings(BaseSettings):
     app_env: Literal["dev", "test", "prod"] = "dev"
     debug: bool = True
     api_prefix: str = "/api"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     # --- 第一阶段强制 Mock；接入真实 API 后由 .env 覆盖 ---
     mock_mode: bool = True
@@ -37,9 +80,11 @@ class Settings(BaseSettings):
 
     # --- OpenAI（第 4 阶段：需求提取）---
     # 没填 key 时 RequirementService 自动降级为规则解析，不会阻塞开发与测试
-    openai_model: str = "gpt-4o-mini"
+    openai_model: ModelName | None = None
     openai_base_url: str | None = None
     openai_timeout_seconds: float = 30.0
+    agent_models: dict[AgentModelRole, ModelName] = Field(default_factory=dict)
+    llm_model_prices: dict[ModelName, ModelPrices] = Field(default_factory=dict)
 
     # 单用户本地运行时可启用长期旅行偏好。
     travel_memory_enabled: bool = False
@@ -99,6 +144,12 @@ class Settings(BaseSettings):
 
     # --- CORS ---
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+    def model_for(self, role: AgentModelRole | None = None) -> str:
+        model = self.agent_models.get(role) if role is not None else None
+        if model := model or self.openai_model:
+            return model
+        raise ValueError("请设置 OPENAI_MODEL 或在 AGENT_MODELS 中设置当前 Agent 的模型")
 
     @field_validator("api_prefix")
     @classmethod

@@ -15,6 +15,7 @@
     因此 LLM 只输出扁平的原始类型，校验与转换全部放在 Python。
 """
 
+import asyncio
 import dataclasses
 import logging
 import re
@@ -22,6 +23,7 @@ from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+from time import perf_counter
 from typing import Any, Literal, Protocol, get_args, get_origin
 from uuid import uuid4
 
@@ -32,7 +34,7 @@ from backend.schemas.city import CITY_ALIASES, require_chinese_city_name
 from backend.schemas.common import ALLOWED_CURRENCIES
 from backend.schemas.requirement import RequirementPatch, TripRequirementDraft
 from backend.schemas.trip import TravelStyle, TripOrigin
-from backend.services.usage import active_usage
+from backend.observability.usage import active_usage, model_usage_provider
 
 logger = logging.getLogger(__name__)
 _TRIP_ORIGIN = TypeAdapter(TripOrigin)
@@ -418,6 +420,8 @@ class RequirementAgent:
         self._client = client
         self._model = model
         self._fallback = fallback or RuleBasedRequirementExtractor()
+        base_url = getattr(client, "base_url", None)
+        self._usage_provider = model_usage_provider(str(base_url)) if base_url else None
 
     async def extract(
         self,
@@ -486,11 +490,17 @@ class RequirementAgent:
         if collector is None:
             return await request
         started_at = datetime.now(timezone.utc)
+        started = perf_counter()
         completion = None
+        status = "ok"
         try:
             completion = await request
             return completion
+        except asyncio.CancelledError:
+            status = "cancelled"
+            raise
         except Exception as exc:
+            status = "error"
             completion = getattr(exc, "completion", None)
             raise
         finally:
@@ -501,6 +511,9 @@ class RequirementAgent:
                 model=getattr(completion, "model", None) or self._model,
                 started_at=started_at,
                 usage=usage.model_dump() if usage is not None else None,
+                provider=self._usage_provider,
+                status=status,
+                duration_ms=round((perf_counter() - started) * 1000, 2),
             )
 
     async def _structured_output(self, messages: list[dict[str, str]]) -> _LLMExtraction:

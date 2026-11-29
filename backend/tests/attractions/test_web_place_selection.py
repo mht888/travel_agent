@@ -24,7 +24,7 @@ from backend.graph.selection_workflow import build_selection_graph
 from backend.schemas.attraction import AttractionCategory
 from backend.schemas.ranking import AttractionRanking, RankingItem
 from backend.schemas.web_place import ExtractedPlace
-from backend.tools.bocha_mcp_tools import create_bocha_mcp_tools
+from backend.tools.mcp.bocha_mcp_tools import create_bocha_mcp_tools
 from backend.tools.rank_attraction_pool_tools import (
     create_rank_attraction_pool_tool,
 )
@@ -146,7 +146,7 @@ def test_attraction_assembler_uses_city_code_and_skips_closed_poi() -> None:
     from unittest.mock import AsyncMock
 
     from backend.services.attraction_assembly import AttractionAssembler
-    from backend.tools.gaode_mcp_tools import GaodeMcpClient
+    from backend.tools.mcp.gaode_mcp_tools import GaodeMcpClient
 
     async def call_tool(name, arguments):
         if name == "maps_geo":

@@ -25,7 +25,7 @@ from backend.tests.attractions.test_chengdu_ticket_prices_live import (
     TicketReport,
     _hostname,
 )
-from backend.tools.bocha_mcp_tools import _result_payload, create_bocha_mcp_tools
+from backend.tools.mcp.bocha_mcp_tools import _result_payload, create_bocha_mcp_tools
 
 # 上一轮核对用的普通成人票价和官方站点，仅用于评分和选择读取页面。
 # 价格不传给提取模型，也不要求它必须找到这四个值。

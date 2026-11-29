@@ -25,6 +25,7 @@ from langchain_core.messages import SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 
+from backend.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.tools.registry import get_profile_tools, profile_specs, render_tool_block
 
@@ -121,7 +122,8 @@ def create_attraction_selection_agent(
     llm: BaseChatModel = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("attraction"),
         temperature=0.0,
+        **model_usage_options(settings.openai_base_url, "AttractionSelection"),
     )
     return llm.bind_tools(tools)

@@ -21,7 +21,6 @@ from decimal import Decimal
 
 import httpx
 
-from backend.config import get_settings
 from backend.errors import ProviderUnavailableError
 from backend.providers.base import AttractionProvider
 from backend.schemas.attraction import (
@@ -366,14 +365,3 @@ class BaiduAttractionProvider(AttractionProvider):
             message = data.get("message") or f"status={status}"
             raise ProviderUnavailableError("百度地图", f"接口返回错误：{message}")
         return data
-
-
-def get_baidu_attraction_provider() -> BaiduAttractionProvider:
-    """默认 Provider。缺少 AK 时抛出可读错误，由上层决定是否降级。"""
-    settings = get_settings()
-    if not settings.baidu_maps_ak:
-        raise ValueError("景点候选池需要 BAIDU_MAPS_AK，请在 .env 中配置")
-    return BaiduAttractionProvider(
-        ak=settings.baidu_maps_ak,
-        timeout=settings.baidu_place_timeout_seconds,
-    )

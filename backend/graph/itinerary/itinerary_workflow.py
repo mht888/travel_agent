@@ -13,7 +13,6 @@ from uuid import uuid4
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
-from pydantic_core import to_json
 
 from backend.agents.attraction_ticket_agent import (
     apply_ticket_results,
@@ -30,17 +29,17 @@ from backend.agents.planner_agent import (
 from backend.agents.transport_quote_agent import request_flight_ticket, request_train_ticket
 from backend.cache.pool_cache import SelectedAttraction
 from backend.config import Settings, get_settings
-from backend.graph.agent_dispatch import (
+from backend.graph.itinerary.agent_dispatch import (
     make_receipt,
     request_attractions,
     request_hotels,
     request_restaurants,
 )
 from backend.graph.hotel_workflow import compact_anchors, run_hotel_search
-from backend.graph.itinerary_coordinator import ItineraryCoordinator
+from backend.graph.itinerary.itinerary_coordinator import ItineraryCoordinator
 from backend.graph.restaurant_workflow import run_restaurant_search
 from backend.graph.selection_workflow import run_attraction_selection
-from backend.graph.teammate_runtime import TeammateRole, TeammateRuntime
+from backend.graph.itinerary.teammate_runtime import TeammateRole, TeammateRuntime
 from backend.schemas.agent_protocol import (
     AgentIssue,
     AgentName,
@@ -65,18 +64,19 @@ from backend.schemas.trip import TripRequirements
 from backend.schemas.transport_quote import TransportQuote
 from backend.schemas.weather import WeatherForecast
 from backend.services.budget_service import BudgetService
-from backend.services.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive, active_run_archive
+from backend.conversation.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive, active_run_archive
 from backend.services.fx_service import FXRateUnavailableError
 from backend.services.hotel_assembly import select_top_hotels
 from backend.services.itinerary_builder import build_itinerary
-from backend.services.itinerary_logging import configure_itinerary_logging
+from backend.observability.event_logging import bind_log_context, current_trace_id, log_event
 from backend.services.meal_planning import add_breakfast_and_dinner
 from backend.services.route_service import RouteService
 from backend.services.trip_data import GaodeTripData
-from backend.services.travel_memory import remember_planned_trip
-from backend.tools.gaode_mcp_tools import create_gaode_mcp_tool
+from backend.conversation.travel_memory import remember_planned_trip
+from backend.observability.usage import usage_attribution, usage_scope
+from backend.tools.mcp.gaode_mcp_tools import create_gaode_mcp_tool
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("backend.graph.itinerary_workflow")
 T = TypeVar("T")
 
 
@@ -115,23 +115,13 @@ def _log_node(
         try:
             output = await node(state, runtime)
         except Exception as exc:
-            logger.error("run=%s node=%s failed=%s", run_id, name, type(exc).__name__)
+            log_event(logger, logging.ERROR, "itinerary.node.completed", "行程节点执行失败",
+                      run_id=run_id, node=name, status="failed", error_code=type(exc).__name__,
+                      duration_ms=round((perf_counter() - started) * 1000, 2))
             raise
-        details = output
-        if name == "routes" and (matrix := output["matrix"]) is not None:
-            details = {
-                **output,
-                "matrix": {
-                    "attraction_ids": matrix.attraction_ids,
-                    "route_count": len(matrix.entries),
-                    "sample_routes": matrix.entries[:5],
-                },
-            }
-        logger.info(
-            "run=%s node=%s elapsed=%.2fs output=%s",
-            run_id, name, perf_counter() - started,
-            to_json(details, fallback=str).decode(),
-        )
+        log_event(logger, logging.INFO, "itinerary.node.completed", "行程节点执行结束",
+                  run_id=run_id, node=name, status="ok",
+                  duration_ms=round((perf_counter() - started) * 1000, 2))
         return output
 
     return run
@@ -438,52 +428,79 @@ async def run_itinerary(
     requirements: TripRequirements, *, conversation: ConversationStore | None = None, turn_id: str | None = None,
 ) -> Itinerary:
     """优先让主 Agent 自由派工，未能提交时转入固定工作流。"""
-    from backend.graph.autonomous_itinerary import run_autonomous_itinerary
+    from backend.graph.itinerary.autonomous_itinerary import run_autonomous_itinerary
 
-    configure_itinerary_logging(logger)
     run_id = uuid4().hex
-    archive = ItineraryRunArchive(conversation, turn_id or uuid4().hex, run_id, requirements) if conversation else None
+    log_context = {"run_id": run_id}
+    if conversation is not None:
+        turn_id = turn_id or uuid4().hex
+        log_context.update(session_id=str(conversation.session_id), turn_id=turn_id)
     reason = "model_unavailable"
     fallback_quotes: list[TransportQuote] = []
-    archive_token = active_run_archive.set(archive)
-    try:
-        settings = get_settings()
-        itinerary = None
-        if settings.openai_api_key:
+    started = perf_counter()
+    status = "failed"
+    error_code = None
+    execution_path = "autonomous"
+    with usage_scope(current_trace_id() or run_id) as collector, usage_attribution(run_id=run_id):
+        with bind_log_context(trace_id=current_trace_id() or collector.trace_id, **log_context):
+            log_event(logger, logging.INFO, "itinerary.started", "开始排程")
+            archive = None
+            archive_token = None
             try:
-                itinerary = await run_autonomous_itinerary(
-                    requirements, _trip_data(settings), run_id, settings,
-                    fallback_quotes=fallback_quotes, archive=archive,
-                )
-                if itinerary is not None:
-                    logger.info("run=%s path=autonomous event=submitted", run_id)
-                else:
-                    reason = "not_submitted"
-            except ContextStorageError:
+                if conversation is not None:
+                    archive = ItineraryRunArchive(conversation, turn_id, run_id, requirements)
+                archive_token = active_run_archive.set(archive)
+                settings = get_settings()
+                itinerary = None
+                if settings.openai_api_key:
+                    try:
+                        with usage_attribution(agent="lead", execution_path="autonomous"):
+                            itinerary = await run_autonomous_itinerary(
+                                requirements, _trip_data(settings), run_id, settings,
+                                fallback_quotes=fallback_quotes, archive=archive,
+                            )
+                        if itinerary is None:
+                            reason = "not_submitted"
+                    except ContextStorageError:
+                        raise
+                    except Exception as exc:
+                        reason = type(exc).__name__
+                if itinerary is None:
+                    execution_path = "fallback"
+                    log_event(logger, logging.WARNING, "itinerary.fallback", "启动固定排程流程",
+                              execution_path=execution_path, reason_code=reason)
+                    if archive is not None:
+                        archive.update(status="fallback_running", fallback_reason=reason, submitted=None)
+                    with usage_attribution(agent="workflow", execution_path="fallback"):
+                        itinerary = await run_itinerary_workflow(requirements, run_id=run_id)
+                    itinerary.transport_quotes.extend(fallback_quotes)
+                    if archive is not None:
+                        if itinerary.days:
+                            archive.update(status="completed", submitted=itinerary.model_dump(mode="json"))
+                        else:
+                            archive.update(status="failed", error="empty_itinerary", warnings=itinerary.warnings)
+                if settings.travel_memory_enabled and itinerary.days:
+                    await remember_planned_trip(settings.travel_memory_path, run_id, itinerary)
+                status = "ok" if itinerary.days else "empty"
+                return itinerary
+            except asyncio.CancelledError:
+                status = "cancelled"
+                if archive is not None:
+                    archive.update(status="cancelled")
                 raise
             except Exception as exc:
-                reason = type(exc).__name__
-        if itinerary is None:
-            logger.warning("run=%s path=workflow_fallback reason=%s", run_id, reason)
-            if archive is not None:
-                archive.update(status="fallback_running", fallback_reason=reason, submitted=None)
-            itinerary = await run_itinerary_workflow(requirements, run_id=run_id)
-            itinerary.transport_quotes.extend(fallback_quotes)
-            if archive is not None:
-                if itinerary.days:
-                    archive.update(status="completed", submitted=itinerary.model_dump(mode="json"))
-                else:
-                    archive.update(status="failed", error="empty_itinerary", warnings=itinerary.warnings)
-        if settings.travel_memory_enabled and itinerary.days:
-            await remember_planned_trip(settings.travel_memory_path, run_id, itinerary)
-        return itinerary
-    except asyncio.CancelledError:
-        if archive is not None:
-            archive.update(status="cancelled")
-        raise
-    except Exception as exc:
-        if archive is not None:
-            archive.update(status="failed", error=type(exc).__name__)
-        raise
-    finally:
-        active_run_archive.reset(archive_token)
+                error_code = type(exc).__name__
+                if archive is not None:
+                    archive.update(status="failed", error=type(exc).__name__)
+                raise
+            finally:
+                if archive_token is not None:
+                    active_run_archive.reset(archive_token)
+                usage = collector.summary(include_details=False)
+                usage.pop("trace_id")
+                log_event(
+                    logger, logging.ERROR if status == "failed" else logging.INFO,
+                    "itinerary.completed", "排程结束",
+                    status=status, execution_path=execution_path, error_code=error_code,
+                    duration_ms=round((perf_counter() - started) * 1000, 2), usage=usage,
+                )

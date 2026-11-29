@@ -16,6 +16,7 @@ from langchain_core.tools import tool
 from openai import BadRequestError
 from pydantic import BaseModel, Field
 
+from backend.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.schemas.transport_quote import FlightQuery
 
@@ -319,8 +320,9 @@ async def run_flight_search(query: FlightQuery, *, headless: bool = False) -> Fl
         model = ChatOpenAI(
             api_key=settings.openai_api_key,
             base_url=settings.openai_base_url,
-            model=settings.openai_model,
+            model=settings.model_for("flight_ticket"),
             max_retries=1,
+            **model_usage_options(settings.openai_base_url, "FlightBrowser"),
         ) | ACTION_PARSER
         async with asyncio.timeout(180), open_browser_page(
             headless=headless, allow_navigation=allowed_page

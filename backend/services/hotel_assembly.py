@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 
 from backend.schemas.common import DataStatus, GeoPoint, Money, Provenance
 from backend.schemas.hotel import Hotel, HotelCategory
-from backend.tools.gaode_mcp_tools import HotelSummary, haversine_meters
+from backend.tools.mcp.gaode_mcp_tools import HotelSummary, haversine_meters
 
 
 def select_top_hotels(hotels: Sequence[Hotel], attractions: Sequence[GeoPoint]) -> list[Hotel]:

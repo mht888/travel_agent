@@ -92,8 +92,8 @@ def test_flight_tool_is_available_by_name(monkeypatch) -> None:
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
-    from backend.tools import flight_web_tools
-    from backend.tools.flight_web_tools import FlightQuery, FlightSearchResult
+    from backend.tools.transport import flight_web_tools
+    from backend.tools.transport.flight_web_tools import FlightQuery, FlightSearchResult
 
     ctx = _ctx(settings=SimpleNamespace(openai_api_key="test-key"))
     [flight_tool] = build_tools(["search_flights_web"], ctx)
@@ -120,7 +120,7 @@ def test_train_tool_is_available_by_name(monkeypatch, http_status, body_text, ex
 
     import playwright.async_api
 
-    from backend.tools import train_web_tools
+    from backend.tools.transport import train_web_tools
 
     body = SimpleNamespace(inner_text=AsyncMock(return_value=body_text))
     response = SimpleNamespace(ok=http_status == 200, status=http_status)

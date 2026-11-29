@@ -8,9 +8,10 @@ from uuid import uuid4
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
+from backend.observability.model_usage import model_usage_options
 from backend.agents.attraction_ticket_agent import merge_ticket_results
 from backend.config import Settings
-from backend.graph.teammate_runtime import TeammateRuntime, summarize_receipt
+from backend.graph.itinerary.teammate_runtime import TeammateRuntime, summarize_receipt
 from backend.schemas.agent_protocol import AgentReceipt, AgentRequest, AttractionTicketResult
 from backend.schemas.trip import TripRequirements
 
@@ -37,10 +38,11 @@ class ItineraryCoordinator:
                 self.model = ChatOpenAI(
                     api_key=settings.openai_api_key,
                     base_url=settings.openai_base_url,
-                    model=settings.openai_model,
+                    model=settings.model_for("lead"),
                     timeout=min(settings.openai_timeout_seconds, 15),
                     max_retries=0,
                     temperature=0,
+                    **model_usage_options(settings.openai_base_url, "Coordinator"),
                 )
             except Exception as exc:
                 logger.warning("run=%s 协调模型初始化失败：%s", team.run_id, type(exc).__name__)

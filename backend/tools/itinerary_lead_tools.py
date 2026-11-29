@@ -9,7 +9,7 @@ from backend.schemas.agent_protocol import AgentName, AssignmentInputs
 from backend.tools.tool_results import error_result, handle_validation_error
 
 if TYPE_CHECKING:
-    from backend.graph.autonomous_itinerary import ItinerarySession
+    from backend.graph.itinerary.autonomous_itinerary import ItinerarySession
 
 
 def build_itinerary_lead_tools(session: "ItinerarySession") -> list[BaseTool]:

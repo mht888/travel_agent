@@ -14,9 +14,9 @@ from openai import BadRequestError
 
 from backend.graph import nodes
 from backend.schemas.trip import TripRequirements
-from backend.services import conversation_store
-from backend.services.context_compact import CompactState, ContextBudget, ContextCompactor
-from backend.services.conversation_store import ConversationStore, ItineraryRunArchive
+from backend.conversation import conversation_store
+from backend.conversation.context_compact import CompactState, ContextBudget, ContextCompactor
+from backend.conversation.conversation_store import ConversationStore, ItineraryRunArchive
 
 
 def _group(prefix, *contents):

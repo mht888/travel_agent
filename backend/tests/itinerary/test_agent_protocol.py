@@ -7,13 +7,13 @@ from unittest.mock import AsyncMock
 import pytest
 from langchain_core.messages import ToolMessage
 
-from backend.graph import itinerary_coordinator, itinerary_workflow
-from backend.graph.agent_dispatch import dispatch_agent
+from backend.graph.itinerary import itinerary_coordinator, itinerary_workflow
+from backend.graph.itinerary.agent_dispatch import dispatch_agent
 from backend.graph.agent_tool_feedback import tool_issues
 from backend.graph.hotel_workflow import HotelSearchOutcome
 from backend.graph.restaurant_workflow import RestaurantSearchOutcome
 from backend.graph.selection_workflow import SelectionOutcome
-from backend.graph.teammate_runtime import TeammateRole, TeammateRuntime
+from backend.graph.itinerary.teammate_runtime import TeammateRole, TeammateRuntime
 from backend.schemas.agent_protocol import AgentReceipt, HotelRequest, HotelResult
 from backend.schemas.attraction import Attraction
 from backend.schemas.common import DataStatus, GeoPoint, Money, Provenance, TransportMode
@@ -54,7 +54,7 @@ def test_dispatch_rejects_mismatched_hotel_receipt(changes):
 
 @pytest.mark.parametrize("request_times_out", [False, True])
 def test_workflow_keeps_partial_selection_and_retries_only_restaurants(
-    monkeypatch, caplog, request_times_out
+    monkeypatch, tmp_path, request_times_out
 ):
     ranking = AttractionRanking(items=[RankingItem(id="poi-1", name="武侯祠", score=0.9)])
     attraction_runner = AsyncMock(return_value=SelectionOutcome(
@@ -87,7 +87,6 @@ def test_workflow_keeps_partial_selection_and_retries_only_restaurants(
     monkeypatch.setattr(itinerary_workflow, "run_restaurant_search", restaurant_runner)
     monkeypatch.setattr(itinerary_workflow, "run_hotel_search", hotel_runner)
     monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
-    caplog.set_level("INFO", logger=itinerary_workflow.logger.name)
     data = AsyncMock()
     data.forecast.return_value = None
     graph = itinerary_workflow.build_itinerary_workflow(data)
@@ -112,9 +111,14 @@ def test_workflow_keeps_partial_selection_and_retries_only_restaurants(
     assert receipt.data.restaurants == ([restaurant] if request_times_out else [])
     assert receipt.attempt == (2 if request_times_out else 1)
     assert restaurant_runner.await_count == receipt.attempt
-    assert f"request_id={receipt.request_id} attempt=1 agent=restaurant" in caplog.text
-    if request_times_out:
-        assert f"request_id={receipt.request_id} attempt=2 agent=restaurant" in caplog.text
+    raw = (tmp_path / "logs" / "service" / "events.jsonl").read_text(encoding="utf-8")
+    events = [json.loads(line) for line in raw.splitlines()]
+    attempts = [
+        event["attempt"] for event in events
+        if event["event"] == "agent.dispatch.started"
+        and event["agent"] == "restaurant" and event["agent_request_id"] == receipt.request_id
+    ]
+    assert attempts == list(range(1, receipt.attempt + 1))
 
 
 def test_workflow_keeps_itinerary_when_hotel_receipt_has_wrong_id(monkeypatch):
@@ -169,7 +173,7 @@ def test_workflow_keeps_itinerary_when_hotel_receipt_has_wrong_id(monkeypatch):
     assert any("回执与发出的请求不匹配" in warning for warning in itinerary.warnings)
 
 
-def test_workflow_dispatches_five_roles_and_reuses_teammate_for_follow_up(monkeypatch, caplog):
+def test_workflow_dispatches_five_roles_and_reuses_teammate_for_follow_up(monkeypatch, tmp_path):
     attraction = Attraction(
         id="poi-1", name="武侯祠", city="成都", location=GeoPoint(lat=30.65, lng=104.05),
         estimated_duration_minutes=60, provenance=Provenance(source="test", status=DataStatus.MOCK),
@@ -197,7 +201,7 @@ def test_workflow_dispatches_five_roles_and_reuses_teammate_for_follow_up(monkey
         with_structured_output=structured_output,
     ))
     init_coordinator = itinerary_coordinator.ItineraryCoordinator.__init__
-    settings = SimpleNamespace(openai_api_key="mock", openai_base_url=None, openai_model="mock", openai_timeout_seconds=1)
+    settings = SimpleNamespace(openai_api_key="mock", openai_base_url=None, model_for=lambda _: "mock", openai_timeout_seconds=1)
     monkeypatch.setattr(itinerary_coordinator.ItineraryCoordinator, "__init__", lambda self, team, _: init_coordinator(self, team, settings))
     monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
     monkeypatch.setattr(itinerary_workflow, "run_attraction_selection", select)
@@ -219,7 +223,6 @@ def test_workflow_dispatches_five_roles_and_reuses_teammate_for_follow_up(monkey
 
     monkeypatch.setattr(itinerary_workflow, "lookup_itinerary_tickets", lookup)
     monkeypatch.setattr(itinerary_workflow, "BudgetService", lambda: SimpleNamespace(estimate=estimate))
-    caplog.set_level("INFO", logger="backend.graph.itinerary_workflow.team")
     data = AsyncMock()
     data.matrix.return_value = RouteMatrix(city="成都", mode=TransportMode.WALK, attraction_ids=[attraction.id])
     graph = itinerary_workflow.build_itinerary_workflow(data)
@@ -233,8 +236,10 @@ def test_workflow_dispatches_five_roles_and_reuses_teammate_for_follow_up(monkey
     assert attraction_tasks[0].done()
     assert result["planner_receipt"].status == "success"
     assert result["ticket_receipt"].status == "success"
-    assert caplog.text.count("event=spawn") == caplog.text.count("event=shutdown") == 5
-    assert caplog.text.count("event=follow_up") == 1
+    raw = (tmp_path / "logs" / "service" / "events.jsonl").read_text(encoding="utf-8")
+    events = [json.loads(line)["event"] for line in raw.splitlines()]
+    assert events.count("agent.spawned") == events.count("agent.shutdown.completed") == 5
+    assert events.count("agent.follow_up.started") == 1
 
 
 def test_cancelling_itinerary_stops_in_flight_teammate():

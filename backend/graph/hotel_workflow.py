@@ -37,7 +37,7 @@ from backend.graph.nodes import create_agent_node, create_tool_node
 from backend.schemas.agent_protocol import DEFAULT_HOTEL_RADIUS_METERS, AgentIssue
 from backend.schemas.hotel import Hotel
 from backend.services.hotel_assembly import hotel_from_summary
-from backend.tools.gaode_mcp_tools import HotelSummary
+from backend.tools.mcp.gaode_mcp_tools import HotelSummary
 from backend.tools.registry import ToolContext, build_tools
 
 logger = logging.getLogger(__name__)

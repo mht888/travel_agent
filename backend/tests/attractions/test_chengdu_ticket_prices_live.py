@@ -11,7 +11,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from backend.config import get_settings
-from backend.tools.bocha_mcp_tools import close_bocha_mcp_client, create_bocha_mcp_tools
+from backend.tools.mcp.bocha_mcp_tools import close_bocha_mcp_client, create_bocha_mcp_tools
 
 ATTRACTIONS = (
     "成都博物馆",

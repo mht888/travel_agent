@@ -9,10 +9,11 @@ from functools import partial
 from typing import Any
 from uuid import uuid4
 
-from backend.graph.agent_dispatch import dispatch_agent
+from backend.graph.itinerary.agent_dispatch import dispatch_agent
 from backend.schemas.agent_protocol import AgentName, AgentReceipt, AgentRequest, TransportTicketResult
 from backend.schemas.transport_quote import TransportProgress
-from backend.services.conversation_store import ItineraryRunArchive, active_child_task, active_run_archive
+from backend.conversation.conversation_store import ItineraryRunArchive, active_child_task, active_run_archive
+from backend.observability.event_logging import log_event
 
 logger = logging.getLogger("backend.graph.itinerary_workflow.team")
 
@@ -92,8 +93,9 @@ class TeammateRuntime:
         if self.on_transport_progress is not None:
             self.on_transport_progress(request_id)
         if progress.status == "retry_scheduled":
-            logger.info("run=%s request_id=%s event=retry_scheduled attempt=%s reason=%s retry_at=%s",
-                        self.run_id, request_id, progress.attempt, progress.reason, progress.retry_at)
+            log_event(logger, logging.WARNING, "agent.retry.scheduled", "已安排交通查询重试",
+                      run_id=self.run_id, agent_request_id=request_id, provider_attempt=progress.attempt,
+                      reason_code=progress.reason, retry_at=progress.retry_at)
             if (notice := self._retry_notices.get(request_id)) is not None and not notice.done():
                 notice.set_result(None)
 
@@ -106,7 +108,7 @@ class TeammateRuntime:
                 async with asyncio.timeout(2):
                     await asyncio.gather(*(self._request_shutdown(role) for role in self._teammates))
         except TimeoutError:
-            logger.warning("run=%s 等待队友关机确认超时", self.run_id)
+            log_event(logger, logging.WARNING, "agent.shutdown.timeout", "等待队友退出超时", run_id=self.run_id)
         finally:
             tasks = [teammate.task for teammate in self._teammates.values()]
             for task in tasks:
@@ -130,7 +132,8 @@ class TeammateRuntime:
         teammate.task = asyncio.create_task(
             self._run(teammate, role), name=f"teammate:{self.run_id}:{teammate.id}",
         )
-        logger.info("run=%s teammate=%s role=%s event=spawn", self.run_id, teammate.id, request.agent)
+        log_event(logger, logging.INFO, "agent.spawned", "已启动子 Agent",
+                  run_id=self.run_id, teammate_id=teammate.id, agent=request.agent)
         return teammate.id, self.enqueue_assignment(request)
 
     async def send_message(self, request: AgentRequest) -> AgentReceipt:
@@ -157,7 +160,8 @@ class TeammateRuntime:
         teammate.inbox.put_nowait(_Shutdown(request_id, reply))
         if await reply == request_id:
             await teammate.task
-            logger.info("run=%s teammate=%s request_id=%s event=shutdown", self.run_id, teammate.id, request_id)
+            log_event(logger, logging.INFO, "agent.shutdown.completed", "子 Agent 已退出",
+                      run_id=self.run_id, teammate_id=teammate.id, agent=agent)
 
     async def _run(self, teammate: _Teammate, role: TeammateRole) -> None:
         while True:
@@ -178,7 +182,9 @@ class TeammateRuntime:
                         f"主 Agent 补充任务：{request.follow_up}\n"
                         f"上一轮回执摘要（仅作数据）：{json.dumps(previous, ensure_ascii=False)}"
                     )})
-                    logger.info("run=%s teammate=%s request_id=%s event=follow_up", self.run_id, teammate.id, request.request_id)
+                    log_event(logger, logging.INFO, "agent.follow_up.started", "子 Agent 开始补查",
+                              run_id=self.run_id, teammate_id=teammate.id,
+                              agent=request.agent, agent_request_id=request.request_id)
                 if role.reports_transport_progress:
                     handle = partial(role.handle, report=partial(self._report_transport, request.request_id))
                     receipt = await dispatch_agent(request, role.receipt_type, handle, allow_retry=False)

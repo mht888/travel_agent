@@ -7,13 +7,14 @@ from collections.abc import Sequence
 
 from langchain_openai import ChatOpenAI
 
+from backend.observability.model_usage import model_usage_options
 from backend.config import get_settings
 from backend.schemas.agent_protocol import TicketCandidate
 from backend.schemas.attraction import Attraction
 from backend.schemas.itinerary import Itinerary, ItineraryItem, ItineraryItemType
 from backend.schemas.ticket import AttractionTicket
 from backend.tools.attraction_ticket_tools import TicketVisit, create_attraction_ticket_tool
-from backend.tools.bocha_mcp_tools import BochaMcpClient, create_bocha_mcp_tools
+from backend.tools.mcp.bocha_mcp_tools import BochaMcpClient, create_bocha_mcp_tools
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +66,11 @@ async def lookup_itinerary_tickets(
     model = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("attraction_ticket"),
         timeout=settings.openai_timeout_seconds,
         max_retries=0,
         temperature=0,
+        **model_usage_options(settings.openai_base_url, "AttractionTicket"),
     )
     caller = BochaMcpClient(
         api_key=settings.bocha_apikey,

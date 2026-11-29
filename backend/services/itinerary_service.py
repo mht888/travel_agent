@@ -14,21 +14,10 @@
 """
 
 import logging
-from functools import lru_cache
 
 from backend.agents.planner_agent import (
     DAILY_LIMITS,
     ItineraryPlanner,
-    LlmItineraryPlanner,
-    RuleBasedItineraryPlanner,
-    create_planner_runnable,
-)
-from backend.config import get_settings
-from backend.providers.mock_provider import (
-    MockAttractionProvider,
-    MockRestaurantProvider,
-    MockRouteProvider,
-    MockWeatherProvider,
 )
 from backend.schemas.common import TransportMode
 from backend.schemas.itinerary import Itinerary
@@ -219,32 +208,3 @@ class ItineraryService:
             itinerary.warnings.extend(budget_outcome.warnings)
 
         return itinerary
-
-
-@lru_cache(maxsize=1)
-def get_itinerary_service() -> ItineraryService:
-    """FastAPI 依赖。
-
-    有 OPENAI_API_KEY 时走 LLM 排程（失败自动降级）；
-    没有时直接用规则排程，保证开发和测试不被 API Key 阻塞。
-    """
-    settings = get_settings()
-    fallback = RuleBasedItineraryPlanner()
-
-    planner: ItineraryPlanner = fallback
-    if settings.openai_api_key:
-        planner = LlmItineraryPlanner(
-            runnable=create_planner_runnable(settings),
-            fallback=fallback,
-        )
-    else:
-        logger.info("未配置 OPENAI_API_KEY，行程生成使用规则排程")
-
-    return ItineraryService(
-        attraction_service=AttractionService(provider=MockAttractionProvider()),
-        route_service=RouteService(provider=MockRouteProvider()),
-        weather_service=WeatherService(provider=MockWeatherProvider()),
-        planner=planner,
-        budget_service=BudgetService(),
-        restaurant_service=RestaurantService(provider=MockRestaurantProvider()),
-    )

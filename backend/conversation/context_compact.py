@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.runnables import Runnable
 from openai import APIStatusError
 from pydantic_core import to_json
+from backend.observability.usage import usage_attribution
 
 logger = logging.getLogger(__name__)
 
@@ -187,10 +188,11 @@ class ContextCompactor:
         count = len(groups) - keep
         history = [_wire_content(message) for group in groups[:count] for message in group]
         try:
-            response = await self.summarizer.ainvoke([
-                SystemMessage(content=_SUMMARY_PROMPT),
-                HumanMessage(content=to_json({"previous_summary": state.summary, "history": history}).decode()),
-            ])
+            with usage_attribution(stage="ContextSummary"):
+                response = await self.summarizer.ainvoke([
+                    SystemMessage(content=_SUMMARY_PROMPT),
+                    HumanMessage(content=to_json({"previous_summary": state.summary, "history": history}).decode()),
+                ])
             if not isinstance(response.content, str) or not response.content.strip():
                 raise ValueError("上下文摘要为空")
         except Exception as exc:

@@ -11,9 +11,10 @@ from backend.agents.requirement_agent import RuleBasedRequirementExtractor
 from backend.agents.trip_chat_agent import TripChatAgent, get_trip_chat_agent
 from backend.api import trip
 from backend.config import get_settings
+from backend.graph.itinerary import itinerary_workflow
 from backend.main import create_app
 from backend.schemas.itinerary import Itinerary
-from backend.services import conversation_store
+from backend.conversation import conversation_store
 from backend.services.requirement_service import RequirementService, get_requirement_service
 
 
@@ -104,6 +105,46 @@ def test_chat_reports_context_write_failure_before_planning(chat_client):
     assert response.status_code == 500
     assert response.json() == {"detail": "会话上下文保存失败"}
     planner.assert_not_awaited()
+
+
+def test_session_events_share_request_trace_and_log_failed_planning(
+    chat_client, monkeypatch, tmp_path,
+):
+    client, _, _ = chat_client
+    original_planner = itinerary_workflow.run_itinerary
+    monkeypatch.setattr(trip, "run_itinerary", original_planner)
+    monkeypatch.setattr(itinerary_workflow, "get_settings", lambda: SimpleNamespace(openai_api_key=None))
+
+    async def fail_planning(requirements, *, run_id):
+        raise ValueError("sensitive-user-content")
+
+    monkeypatch.setattr(itinerary_workflow, "run_itinerary_workflow", fail_planning)
+    url = f"{get_settings().api_prefix}/trips/chat"
+    first_message = "我想从深圳出发去成都玩"
+    first = client.post(url, json={"message": first_message})
+    first_turn = first.json()
+    session_id = first_turn["session_id"]
+    with TestClient(client.app, raise_server_exceptions=False) as error_client:
+        failed = error_client.post(url, json={
+            "message": "三天", "session_id": session_id,
+            "previous_draft": first_turn["draft"], "last_question": first_turn["last_question"],
+        })
+    assert failed.status_code == 500
+    trace_id = failed.headers["X-Request-ID"]
+    assert trace_id != first.headers["X-Request-ID"]
+    path = tmp_path / "logs" / "sessions" / session_id / "events.jsonl"
+    raw = path.read_text(encoding="utf-8")
+    assert "sensitive-user-content" not in raw
+    assert first_message not in raw
+    events = [json.loads(line) for line in raw.splitlines()]
+    assert all(event["session_id"] == session_id for event in events)
+    assert {event["trace_id"] for event in events} == {first.headers["X-Request-ID"], trace_id}
+    completed, = [event for event in events if event["event"] == "itinerary.completed"]
+    assert completed["trace_id"] == trace_id
+    assert completed["status"] == "failed"
+    assert completed["error_code"] == "ValueError"
+    assert completed["usage"]["model_calls"] == 0
+    assert events[-1]["status_code"] == 500
 
 
 def test_chat_explicit_revision_takes_priority_over_thanks(chat_client):

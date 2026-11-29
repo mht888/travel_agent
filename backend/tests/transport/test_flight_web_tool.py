@@ -13,7 +13,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
 from backend.config import get_settings
-from backend.tools import flight_web_tools
+from backend.tools.transport import flight_web_tools
 
 
 class PrintModelTrace(BaseCallbackHandler):
@@ -79,7 +79,7 @@ def test_flight_web_tool_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         flight_web_tools,
         "get_settings",
-        lambda: SimpleNamespace(openai_api_key="test", openai_base_url=None, openai_model="test"),
+        lambda: SimpleNamespace(openai_api_key="test", openai_base_url=None, model_for=lambda _: "test"),
     )
     monkeypatch.setattr(
         langchain_openai,

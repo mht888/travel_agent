@@ -16,7 +16,7 @@ from backend.schemas.restaurant import Restaurant
 from backend.schemas.route import RouteMatrix, RouteMatrixEntry
 from backend.schemas.weather import DailyWeather, WeatherCondition, WeatherForecast
 from backend.services.restaurant_assembly import restaurant_from_summary
-from backend.tools.gaode_mcp_tools import RestaurantSummary
+from backend.tools.mcp.gaode_mcp_tools import RestaurantSummary
 
 
 class GaodeTripData:

@@ -7,7 +7,7 @@ from urllib.parse import urlencode, urlsplit
 from langchain_core.tools import tool
 
 from backend.schemas.transport_quote import TrainQuery
-from backend.tools.flight_web_tools import open_browser_page
+from backend.tools.transport.flight_web_tools import open_browser_page
 
 logger = logging.getLogger(__name__)
 

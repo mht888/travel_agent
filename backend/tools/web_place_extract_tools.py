@@ -29,6 +29,7 @@ from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
+from backend.observability.model_usage import model_usage_options
 from backend.cache.pool_cache import AttractionPoolCache, WebSearchResultCache
 from backend.config import Settings, get_settings
 from backend.schemas.attraction import AttractionCategory
@@ -552,9 +553,10 @@ def _build_extract_runnable(settings: Settings) -> Runnable:
     llm = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("attraction"),
         temperature=0.0,
         timeout=settings.attraction_ranking_timeout_seconds,
+        **model_usage_options(settings.openai_base_url, "WebPlaceExtraction"),
     )
     return llm.with_structured_output(_RawPlaces, method="json_mode").with_config(
         metadata={"usage_stage": "WebPlaceExtraction"}
@@ -567,9 +569,10 @@ def _build_alias_runnable(settings: Settings) -> Runnable:
     llm = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("attraction"),
         temperature=0.0,
         timeout=settings.attraction_ranking_timeout_seconds,
+        **model_usage_options(settings.openai_base_url, "WebPlaceDeduplication"),
     )
     return llm.with_structured_output(_RawMergeGroups, method="json_mode").with_config(
         metadata={"usage_stage": "WebPlaceDeduplication"}

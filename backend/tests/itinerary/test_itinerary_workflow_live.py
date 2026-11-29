@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from langchain_core.callbacks import AsyncCallbackHandler
 
 from backend.config import get_settings
-from backend.graph import autonomous_itinerary, itinerary_workflow
+from backend.graph.itinerary import autonomous_itinerary, itinerary_workflow
 from backend.main import create_app
 from backend.schemas.common import DataStatus
 from backend.schemas.itinerary import Itinerary, ItineraryItemType

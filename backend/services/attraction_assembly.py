@@ -13,13 +13,14 @@ from langchain_core.runnables import Runnable
 from openai import APITimeoutError
 from pydantic import BaseModel
 
+from backend.observability.model_usage import model_usage_options
 from backend.config import Settings, get_settings
 from backend.schemas.attraction import Attraction, default_duration_minutes
 from backend.schemas.common import DataStatus, GeoPoint, Provenance
 from backend.schemas.ranking import RankingItem
 from backend.schemas.restaurant import Restaurant
 from backend.services.restaurant_assembly import restaurant_from_summary
-from backend.tools.gaode_mcp_tools import (
+from backend.tools.mcp.gaode_mcp_tools import (
     McpToolCaller, build_poi_detail_summary, get_gaode_mcp_client, parse_geocode_location,
 )
 
@@ -288,10 +289,11 @@ def create_attraction_assembler(*, settings: Settings | None = None) -> Attracti
     matcher = ChatOpenAI(
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
-        model=settings.openai_model,
+        model=settings.model_for("attraction"),
         timeout=settings.openai_timeout_seconds,
         max_retries=0,
         temperature=0,
+        **model_usage_options(settings.openai_base_url, "PoiMatching"),
     ).with_structured_output(_PoiMatches, method="json_mode").with_config(
         metadata={"usage_stage": "PoiMatching"}
     )

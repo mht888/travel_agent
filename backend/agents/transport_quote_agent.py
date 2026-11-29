@@ -1,12 +1,13 @@
 """两个交通队友复用现有报价查询。"""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from time import monotonic
 
-from backend.graph.agent_dispatch import AGENT_TASK_TIMEOUT_SECONDS, make_receipt
+from backend.graph.itinerary.agent_dispatch import AGENT_TASK_TIMEOUT_SECONDS, make_receipt
 from backend.schemas.agent_protocol import (
     AgentIssue,
     AgentReceipt,
@@ -15,10 +16,12 @@ from backend.schemas.agent_protocol import (
     TransportTicketResult,
 )
 from backend.schemas.transport_quote import FlightQuote, TrainQuote, TransportProgress, TransportQuote
+from backend.observability.event_logging import log_event
 from backend.services.transport_quote_options import flight_options, train_options
-from backend.tools import flight_web_tools, train_web_tools
+from backend.tools.transport import flight_web_tools, train_web_tools
 
 
+logger = logging.getLogger(__name__)
 MAX_VISITS = 3
 _RETRY_HTTP = {429, 500, 502, 503, 504}
 _FINISHED = {"ok", "no_results", "not_on_sale"}
@@ -78,7 +81,15 @@ async def _visit_with_backoff(
     for attempt in range(1, MAX_VISITS + 1):
         if report:
             report(TransportProgress(status="running", attempt=attempt))
+        started = monotonic()
         result, retry_after = await visit()
+        log_event(
+            logger, logging.INFO if result.status in _FINISHED else logging.WARNING,
+            "provider.call.completed", "交通查询结束",
+            provider="qunar" if request.agent == "train_ticket" else "kayak", tool=request.agent,
+            status=result.status, http_status=result.http_status, error_code=result.error_code,
+            provider_attempt=attempt, duration_ms=round((monotonic() - started) * 1000, 2),
+        )
         result = result.model_copy(update={"attempts": attempt})
         if result.status in _FINISHED:
             return _with_quote(request, result)

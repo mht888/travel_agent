@@ -40,7 +40,7 @@ class RouteMatrix(BaseModel):
     """
 
     city: str = Field(..., min_length=1)
-    mode: TransportMode
+    mode: TransportMode | None  # None 表示交通方式由每条边单独指定。
     attraction_ids: list[str] = Field(
         ..., min_length=1, description="本次参与计算的全部景点 id，作为合法边集合"
     )
@@ -66,8 +66,7 @@ class RouteMatrix(BaseModel):
             if pair in seen_pairs:
                 raise ValueError(f"矩阵边 {entry.from_id}->{entry.to_id} 重复")
 
-            # 一个矩阵只描述一种交通方式，混入其他方式会让总耗时口径失真
-            if entry.mode != self.mode:
+            if self.mode is not None and entry.mode != self.mode:
                 raise ValueError(
                     f"矩阵交通方式为 {self.mode.value}，但边 {entry.from_id}->{entry.to_id} "
                     f"是 {entry.mode.value}"

@@ -28,6 +28,12 @@ class ProtocolModel(BaseModel):
     model_config = ConfigDict(extra="forbid", revalidate_instances="always")
 
 
+class RestaurantAssignment(ProtocolModel):
+    meals: list[Literal["早餐", "午餐", "晚餐", "小吃"]] = Field(default_factory=list, max_length=4)
+    budget: Money | None = Field(None, description="人均餐饮预算上限")
+    candidate_count: int | None = Field(None, ge=1, description="希望找到的候选门店数")
+
+
 class AssignmentInputs(ProtocolModel):
     selection_request_id: str | None = None
     matrix_id: str | None = None
@@ -35,6 +41,7 @@ class AssignmentInputs(ProtocolModel):
     draft_id: str | None = None
     train_query: TrainQueryInput | None = None
     flight_query: FlightQueryInput | None = None
+    restaurant: RestaurantAssignment | None = None
 
 
 class AgentRequest(ProtocolModel):

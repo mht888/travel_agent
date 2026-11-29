@@ -16,8 +16,10 @@
 
 import json
 import logging
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from itertools import islice, zip_longest
 from typing import Any, Literal
 
 from langchain_core.messages import (
@@ -32,6 +34,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
 from backend.agents.restaurant_agent import (
+    RESTAURANTS_PER_KEYWORD,
     build_restaurant_system_prompt,
     create_restaurant_agent,
 )
@@ -105,8 +108,16 @@ def _restaurants_from_messages(
     *,
     city: str,
 ) -> list[Restaurant]:
-    """按调用顺序汇总餐厅，按 id 去重（先出现的区域优先）。"""
-    restaurants: dict[str, Restaurant] = {}
+    """按关键词去重，再从各商圈轮流取门店。"""
+    by_keyword: dict[str, dict[str, tuple[RestaurantSummary, str]]] = defaultdict(dict)
+
+    def order(summary: RestaurantSummary) -> tuple[float, float, str]:
+        return (
+            -(summary.rating if summary.rating is not None else -1),
+            summary.distance_meters if summary.distance_meters is not None else float("inf"),
+            summary.id,
+        )
+
     for message in messages:
         if not isinstance(message, ToolMessage):
             continue
@@ -119,6 +130,14 @@ def _restaurants_from_messages(
             continue
         if payload.get("poi_kind") != _RESTAURANT_POI_KIND:
             continue
+        keyword = str(payload.get("keywords") or "餐厅").strip().lower() or "餐厅"
+        center = payload.get("center")
+        search_area = ""
+        if isinstance(center, dict):
+            lat, lng = center.get("latitude"), center.get("longitude")
+            if isinstance(lat, (int, float)) and isinstance(lng, (int, float)):
+                search_area = f"{lat:.3f},{lng:.3f}"
+        candidates = by_keyword[keyword]
         for row in payload.get("items") or []:
             if not isinstance(row, dict):
                 continue
@@ -127,9 +146,34 @@ def _restaurants_from_messages(
             except ValidationError as exc:
                 logger.debug("跳过无法解析的餐厅条目：%s", exc)
                 continue
-            restaurant = restaurant_from_summary(summary, city=city)
-            if restaurant is not None:
-                restaurants.setdefault(restaurant.id, restaurant)
+            if summary.location is None:
+                continue
+            area = (summary.business_area or "").strip()
+            previous = candidates.get(summary.id)
+            if previous is not None:
+                old = previous[0]
+                if (not (old.business_area or "").strip(), order(old)) <= (not area, order(summary)):
+                    continue
+            candidates[summary.id] = (summary, area or search_area or summary.district or "")
+
+    restaurants: dict[str, Restaurant] = {}
+    for keyword, candidates in by_keyword.items():
+        by_area: dict[str, list[RestaurantSummary]] = defaultdict(list)
+        for summary, area in candidates.values():
+            by_area[area].append(summary)
+        groups = [sorted(group, key=order) for group in by_area.values()]
+        groups.sort(key=lambda group: order(group[0]))
+        rounds = zip_longest(*groups)
+        selected = (summary for group in rounds for summary in group if summary is not None)
+        for summary in islice(selected, RESTAURANTS_PER_KEYWORD):
+            restaurant = restaurants.get(summary.id)
+            if restaurant is None:
+                restaurant = restaurant_from_summary(summary, city=city, keyword=keyword)
+                if restaurant is None:
+                    continue
+                restaurants[restaurant.id] = restaurant
+            else:
+                restaurant.cuisines.append(keyword)
     return list(restaurants.values())
 
 
@@ -248,6 +292,7 @@ async def run_restaurant_search(
             context = replace(
                 tool_context or ToolContext(),
                 gaode_city=normalized_city, gaode_compact_poi_results=True,
+                gaode_restaurant_limit=RESTAURANTS_PER_KEYWORD,
             )
             tools = build_tools(_RESTAURANT_TOOL_NAMES, context)
         except ValueError as exc:

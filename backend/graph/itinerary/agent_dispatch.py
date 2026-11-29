@@ -119,7 +119,6 @@ async def request_attractions(
             ranking=outcome.ranking,
             attractions=list(located.values()),
             selection_id=outcome.selection_id,
-            reclassified_restaurants=outcome.restaurants,
         ),
         confirmed_empty=outcome.ranking is not None and not ranked,
         incomplete=bool(missing or not located),

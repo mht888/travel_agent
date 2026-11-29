@@ -84,6 +84,7 @@ class ToolContext:
     gaode_mcp_caller: Any = None
     gaode_city: str | None = None
     gaode_compact_poi_results: bool = False
+    gaode_restaurant_limit: int | None = None
     itinerary_session: Any = None
 
 
@@ -297,6 +298,7 @@ def _build_gaode_mcp(ctx: ToolContext) -> list[BaseTool]:
         settings=ctx.settings,
         default_city=ctx.gaode_city,
         compact_poi_results=ctx.gaode_compact_poi_results,
+        restaurant_limit=ctx.gaode_restaurant_limit,
     )
 
 

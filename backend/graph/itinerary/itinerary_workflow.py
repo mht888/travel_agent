@@ -69,7 +69,7 @@ from backend.services.finance.fx_service import FXRateUnavailableError
 from backend.services.places.hotel_assembly import select_top_hotels
 from backend.services.planning.itinerary_builder import build_itinerary
 from backend.services.observability.event_logging import bind_log_context, current_trace_id, log_event
-from backend.services.planning.meal_planning import add_breakfast_and_dinner
+from backend.services.planning.meal_planning import add_breakfasts
 from backend.services.transport.route_service import RouteService
 from backend.services.planning.trip_data import GaodeTripData
 from backend.services.conversation.travel_memory import remember_planned_trip
@@ -210,7 +210,7 @@ async def query_routes(
     if matrix is not None:
         missing = len(attractions) * (len(attractions) - 1) - len(matrix.entries)
         if missing:
-            warnings.append(f"{missing} 条景点间步行路线未查到")
+            warnings.append(f"{missing} 条景点间路线未查到")
     return matrix, warnings
 
 
@@ -359,14 +359,7 @@ def build_itinerary_workflow(data: GaodeTripData, *, model_coordination: bool = 
             itinerary = Itinerary(trip=trip, warnings=[*warnings, reason])
         else:
             itinerary = build_itinerary(trip, outcome.draft, candidates, matrix, require_routes=True)
-            restaurants = state["restaurants"].data
-            candidates_for_meals = [
-                *selection.reclassified_restaurants,
-                *(restaurants.restaurants if restaurants else []),
-            ]
-            await add_breakfast_and_dinner(
-                itinerary, candidates, candidates_for_meals, data
-            )
+            await add_breakfasts(itinerary, candidates, data)
             itinerary.warnings[:0] = [*warnings, *outcome.warnings]
             if "attraction_ticket" not in state["skip_roles"]:
                 visits, items = collect_ticket_visits(itinerary, candidates)

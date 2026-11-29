@@ -18,16 +18,18 @@ import logging
 import re
 from collections.abc import Sequence
 from typing import Any, Protocol
+from uuid import uuid4
 
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
-from backend.services.observability.model_usage import model_usage_options
 from backend.cache.pool_cache import AttractionPoolCache
 from backend.config import Settings, get_settings
 from backend.schemas.ranking import AttractionRanking, RankingItem
 from backend.schemas.web_place import ExtractedPlace
+from backend.services.observability.event_logging import bind_log_context, log_event
+from backend.services.observability.model_usage import model_usage_options
 from backend.tools.tool_results import (
     dump_payload,
     error_result,
@@ -103,7 +105,7 @@ def build_web_place_ranking_prompt(
 
 ## 排序规则
 1. score 取 0~1，越匹配兴趣越高；不要考虑距离、门票、营业时间、天气。
-2. id 必须原样取自候选列表，禁止编造或改写。
+2. id 必须原样复制候选列表中的完整值，包括开头的 `web:` 前缀，禁止编造或改写。
 3. 每个地点最多出现一次；按 score 从高到低排列，最多输出 {top_k} 个。
 4. reason 用一句中文，说明命中了哪些兴趣特征。
 
@@ -144,11 +146,24 @@ class LLMWebPlaceRanker:
             ) from exc
 
         try:
-            items = self._merge(self._parse(raw), places, top_k)
+            parsed = self._parse(raw)
+            items = self._merge(parsed, places, top_k)
         except Exception as exc:  # noqa: BLE001
             logger.warning("网页地点排序结果无法解析：%s", exc)
             raise RuntimeError(f"网页地点排序结果无法解析：{exc}") from exc
 
+        items_provided = None
+        if isinstance(raw, BaseModel):
+            items_provided = "items" in raw.model_fields_set
+        elif isinstance(raw, dict):
+            items_provided = "items" in raw
+        log_event(
+            logger, logging.INFO if items else logging.WARNING,
+            "attraction_ranking.model_result", "景点排序模型 ID 校验结果",
+            city=city, interests=list(interests), model_ids=[row.id for row in parsed],
+            accepted_ids=[item.id for item in items], items_provided=items_provided,
+            missing_id_indexes=[index for index, row in enumerate(parsed) if "id" not in row.model_fields_set],
+        )
         if not items:
             raise RuntimeError("网页地点排序结果中没有可用 id")
 
@@ -182,12 +197,15 @@ class LLMWebPlaceRanker:
         seen: set[str] = set()
         merged: list[RankingItem] = []
         for raw in raw_items:
-            if raw.id not in valid_ids or raw.id in seen:
+            place_id = raw.id
+            if place_id and place_id not in valid_ids and not place_id.startswith("web:"):
+                place_id = f"web:{place_id}"
+            if place_id not in valid_ids or place_id in seen:
                 continue
-            seen.add(raw.id)
+            seen.add(place_id)
             merged.append(
                 RankingItem(
-                    id=raw.id,
+                    id=place_id,
                     score=max(0.0, min(1.0, raw.score)),
                     reason=raw.reason.strip() or "模型未给出理由",
                 )
@@ -290,6 +308,28 @@ def create_rank_attraction_pool_tool(
         by_place = {place.id: place for place in places}
         by_interest: dict[str, list[dict[str, Any]]] = {}
 
+        candidates = [
+            {"id": place.id, "name": place.name, "category": place.category.value} for place in places
+        ]
+        rankings = [(interest, uuid4().hex) for interest in normalized_interests or [""]]
+        for interest, call_id in rankings:
+            log_event(
+                logger, logging.INFO, "attraction_ranking.candidates", "景点排序候选池",
+                search_id=search_id, ranking_call_id=call_id, city=city, interests=[interest] if interest else [],
+                top_k=top_k_per_interest if interest else top_k, candidate_count=len(candidates), candidates=candidates,
+            )
+
+        async def _rank(interests: list[str], limit: int, call_id: str) -> AttractionRanking:
+            with bind_log_context(search_id=search_id, ranking_call_id=call_id):
+                try:
+                    return await web_place_ranker.rank(city=city, interests=interests, places=places, top_k=limit)
+                except Exception as exc:
+                    log_event(
+                        logger, logging.WARNING, "attraction_ranking.failed", "景点排序失败",
+                        city=city, interests=interests, candidate_count=len(places), error_type=type(exc).__name__,
+                    )
+                    raise
+
         def _row(place: ExtractedPlace, ranked: Any) -> dict[str, Any]:
             return {
                 "id": place.id,
@@ -304,12 +344,7 @@ def create_rank_attraction_pool_tool(
         items: list[dict[str, Any]] = []
         if not normalized_interests:
             try:
-                ranking = await web_place_ranker.rank(
-                    city=city,
-                    interests=[],
-                    places=places,
-                    top_k=top_k,
-                )
+                ranking = await _rank([], top_k, rankings[0][1])
             except Exception as exc:  # noqa: BLE001
                 return unexpected_error("rank_attraction_pool", exc)
             items = [
@@ -320,14 +355,9 @@ def create_rank_attraction_pool_tool(
         else:
             # 每个兴趣各自排一遍、各自截断，避免热门兴趣占满全部名额
             seen_ids: set[str] = set()
-            for interest in normalized_interests:
+            for interest, call_id in rankings:
                 try:
-                    interest_ranking = await web_place_ranker.rank(
-                        city=city,
-                        interests=[interest],
-                        places=places,
-                        top_k=top_k_per_interest,
-                    )
+                    interest_ranking = await _rank([interest], top_k_per_interest, call_id)
                 except Exception as exc:  # noqa: BLE001
                     return unexpected_error("rank_attraction_pool", exc)
                 bucket: list[dict[str, Any]] = []

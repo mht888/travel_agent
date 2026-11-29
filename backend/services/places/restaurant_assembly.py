@@ -2,7 +2,7 @@
 
 只搬运工具已经返回的事实，缺什么就留 None：
     不猜菜系、不补评分、不编营业时间，也不把 typecode 当菜系——
-    菜系统一从高德 type 文本的分段里取（如 餐饮服务;中餐厅;川菜）。
+    有查询关键词时用作候选标签，否则从高德 type 文本提取。
 
 营业时间暂不映射：
     高德 business.opentime_today 只给「今天」的时段，不带星期，
@@ -48,6 +48,7 @@ def restaurant_from_summary(
     summary: RestaurantSummary,
     *,
     city: str,
+    keyword: str | None = None,
     fetched_at: datetime | None = None,
     source: str = "gaode:mcp_around",
 ) -> Restaurant | None:
@@ -64,7 +65,7 @@ def restaurant_from_summary(
         id=summary.id,
         name=summary.name,
         city=(summary.city or city).strip(),
-        cuisines=_parse_cuisines(summary.type),
+        cuisines=[keyword] if keyword else _parse_cuisines(summary.type),
         location=summary.location,
         rating=summary.rating,
         # 高德该接口不返回评价数，保持 None

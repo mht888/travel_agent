@@ -18,15 +18,15 @@ def build_itinerary_lead_tools(session: "ItinerarySession") -> list[BaseTool]:
         role: AgentName, instruction: Annotated[str, Field(max_length=1000)] = "",
         inputs: AssignmentInputs | None = None,
     ) -> dict:
-        """启动队友并立即返回任务和队友 ID。attraction 搜景点，restaurant 搜餐厅，hotel 搜酒店（inputs.selection_request_id），planner 排程（inputs.matrix_id，可选 inputs.weather_id），attraction_ticket 查景点门票（inputs.draft_id）。train_ticket 查去哪儿火车票（inputs.train_query），flight_ticket 查 KAYAK 机票（inputs.flight_query）。交通查询不传 origin 时沿用可用于该交通方式的行程出发地。每个角色只启动一次。"""
+        """启动队友并立即返回任务和队友 ID。attraction 搜景点，restaurant 按目的地城市搜餐厅（省略 instruction，可传 inputs.restaurant），hotel 搜酒店（inputs.selection_request_id），planner 排程（inputs.matrix_id，可选 inputs.weather_id），attraction_ticket 查景点门票（inputs.draft_id）。train_ticket 查去哪儿火车票（inputs.train_query），flight_ticket 查 KAYAK 机票（inputs.flight_query）。交通查询不传 origin 时沿用可用于该交通方式的行程出发地。每个角色只启动一次。"""
         return session.dispatch(role, inputs, instruction)
 
     @tool
     async def send_message(
-        teammate_id: str, instruction: Annotated[str, Field(min_length=1, max_length=1000)],
+        teammate_id: str, instruction: Annotated[str, Field(max_length=1000)] = "",
         inputs: AssignmentInputs | None = None,
     ) -> dict:
-        """向同一个队友交代补查或重排，立即返回新任务 ID。未指定的输入沿用最近一次任务。换航线、车站、日期或航班条件时传新的 flight_query 或 train_query。新查询省略 origin 时沿用行程出发地。"""
+        """向同一个队友交代补查或重排，立即返回新任务 ID。餐厅补查省略 instruction，可用 inputs.restaurant 指定餐别、人均预算和候选数量；其他队友须提供 instruction。未指定的输入沿用最近一次任务。换航线、车站、日期或航班条件时传新的 flight_query 或 train_query。新查询省略 origin 时沿用行程出发地。"""
         return session.dispatch(None, inputs, instruction, teammate_id=teammate_id)
 
     @tool
@@ -52,7 +52,7 @@ def build_itinerary_lead_tools(session: "ItinerarySession") -> list[BaseTool]:
         planner_request_id: str, restaurant_request_id: str | None = None,
         hotel_request_id: str | None = None, include_meals: bool = True,
     ) -> dict:
-        """用排程结果生成带时间轴的草稿，返回 draft_id。餐厅和酒店回执可选。用户自理餐食时设 include_meals=false。"""
+        """生成带时间轴的草稿。默认搜索每日首个景点附近的早餐，不安排晚餐。用户自理早餐时设 include_meals=false。"""
         return await session.assemble(planner_request_id, restaurant_request_id, hotel_request_id, include_meals)
 
     @tool

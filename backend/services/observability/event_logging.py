@@ -16,6 +16,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 LOG_ROOT = Path(__file__).resolve().parents[3] / "logs"
+_RANKING_EVENT_PREFIX = "attraction_ranking."
 _context: ContextVar[dict[str, str | int]] = ContextVar("event_log_context", default={})
 _event_logger = logging.getLogger("backend.events")
 _minimum_level = logging.INFO
@@ -27,6 +28,8 @@ class _JsonLinesHandler(logging.Handler):
             fields = record.event_fields
             session_id = fields.get("session_id")
             directory = LOG_ROOT / "sessions" / str(UUID(session_id)) if session_id else LOG_ROOT / "service"
+            filename = "attraction_ranking.jsonl" if record.event_name.startswith(_RANKING_EVENT_PREFIX) else "events.jsonl"
+            path = directory / filename
             event = {
                 "ts": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                 "level": record.levelname,
@@ -41,8 +44,8 @@ class _JsonLinesHandler(logging.Handler):
                     for frame in extract_tb(record.exc_info[2])
                 ]
             line = json.dumps(event, ensure_ascii=False, allow_nan=False, default=str)
-            directory.mkdir(parents=True, exist_ok=True)
-            with (directory / "events.jsonl").open("ab", buffering=0) as stream:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("ab", buffering=0) as stream:
                 stream.write((line + "\n").encode("utf-8"))
         except (OSError, TypeError, ValueError):
             self.handleError(record)
@@ -75,7 +78,7 @@ def bind_log_context(**fields: str | int) -> Iterator[None]:
 def log_event(
     logger: logging.Logger, level: int, event: str, message: str, *, exc_info: bool = False, **fields,
 ) -> None:
-    if level < _minimum_level and event != "itinerary.completed":
+    if level < _minimum_level and event != "itinerary.completed" and not event.startswith(_RANKING_EVENT_PREFIX):
         return
     _event_logger.log(
         level, message, exc_info=exc_info,

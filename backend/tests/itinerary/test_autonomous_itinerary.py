@@ -21,7 +21,50 @@ from backend.schemas.route import RouteMatrix
 from backend.schemas.trip import TripRequirements
 from backend.services.conversation import conversation_store, travel_memory
 from backend.services.conversation.conversation_store import ContextStorageError, ConversationStore, ItineraryRunArchive
+from backend.tools.itinerary_lead_tools import build_itinerary_lead_tools
 from backend.tools.transport import flight_web_tools, train_web_tools
+
+
+def test_restaurant_dispatch_accepts_structured_requirements_only():
+    async def exercise():
+        requests = []
+
+        def enqueue(request):
+            requests.append(request)
+            return asyncio.get_running_loop().create_future()
+
+        team = SimpleNamespace(
+            run_id="test-run",
+            start_assignment=lambda request: ("restaurant-1", enqueue(request)),
+            enqueue_assignment=enqueue,
+        )
+        trip = TripRequirements(destination="成都", origin="深圳", duration_days=1, notes="不吃辣")
+        session = autonomous_itinerary.ItinerarySession(trip, data=None, team=team)
+        tools = {tool.name: tool for tool in build_itinerary_lead_tools(session)}
+        instruction = "以武侯祠为中心查询周边餐厅"
+
+        error = await tools["spawn_teammate"].ainvoke({"role": "restaurant", "instruction": instruction})
+        assert json.loads(error)["error_code"] == "action_unavailable"
+        assert requests == []
+
+        result = await tools["spawn_teammate"].ainvoke({"role": "restaurant"})
+        assert requests[0].city == "成都"
+        assert requests[0].notes == "不吃辣"
+        assert requests[0].follow_up is None
+
+        teammate = {"teammate_id": result["teammate_id"]}
+        error = await tools["send_message"].ainvoke({**teammate, "instruction": instruction})
+        assert json.loads(error)["error_code"] == "action_unavailable"
+        assert len(requests) == 1
+
+        await tools["send_message"].ainvoke({
+            **teammate,
+            "inputs": {"restaurant": {"meals": ["早餐"], "candidate_count": 2}},
+        })
+        assert requests[1].notes == "不吃辣"
+        assert requests[1].follow_up == "需要覆盖的餐别：早餐\n候选门店目标：2 家"
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("memory_fails", [False, True])

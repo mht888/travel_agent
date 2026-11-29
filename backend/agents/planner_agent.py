@@ -119,7 +119,7 @@ def _summarize_matrix(
     if not entries:
         return "暂无（候选景点不足两个，或路线数据缺失）"
     return "\n".join(
-        f"- {entry.from_id} -> {entry.to_id}: {entry.duration_minutes} 分钟"
+        f"- {entry.from_id} -> {entry.to_id}: {entry.duration_minutes} 分钟（{entry.mode.value}）"
         for entry in entries
     )
 
@@ -175,7 +175,7 @@ def build_planner_prompt(
     - candidates 已经按「兴趣命中 + 评分」排好序（AttractionService 做的），
       不要重复排序，直接用它建立提示词里的顺序直觉。
     - candidates 为空时提前 raise ValueError，不要拼一个空提示词给 LLM。
-    - 审计便利：把 matrix.mode 写进提示词，避免 LLM 按「开车」估算步行时间。
+    - 在提示词中注明每条路线的交通方式。
     """
     if not candidates:
         raise ValueError("candidates 不能为空")
@@ -219,7 +219,7 @@ def build_planner_prompt(
 ## 候选景点（已按兴趣命中与评分排序）
 {candidate_lines}
 
-## 耗时较短的景点对（出行方式：{matrix.mode.value}，单位分钟）
+## 耗时较短的景点对（逐段标明交通方式）
 {_summarize_matrix(matrix, valid_ids)}
 
 ## 天气

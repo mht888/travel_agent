@@ -9,6 +9,7 @@
 """
 
 import asyncio
+import json
 from collections.abc import Sequence
 from datetime import date, time
 from unittest.mock import AsyncMock
@@ -28,7 +29,7 @@ from backend.providers.mock_provider import (
     MockWeatherProvider,
 )
 from backend.schemas.attraction import Attraction
-from backend.schemas.common import TransportMode
+from backend.schemas.common import GeoPoint, TransportMode
 from backend.schemas.itinerary import ItineraryItemType
 from backend.schemas.planner import DayPlan, ItineraryDraft
 from backend.schemas.route import RouteMatrix
@@ -37,6 +38,7 @@ from backend.services.places.attraction_service import AttractionService
 from backend.services.finance.budget_service import BudgetService
 from backend.services.planning.itinerary_service import ItineraryService
 from backend.services.planning.itinerary_builder import build_itinerary
+from backend.services.planning.trip_data import GaodeTripData
 from backend.services.places.restaurant_service import RestaurantService
 from backend.services.transport.route_service import RouteService
 from backend.services.weather.weather_service import WeatherService
@@ -139,6 +141,39 @@ def candidates() -> list[Attraction]:
             },
         )
         for index in range(8)
+    ]
+
+
+def test_distance_selects_route_modes_and_itinerary_preserves_them(requirements, candidates):
+    places = [
+        item.model_copy(update={"location": GeoPoint(lat=35, lng=longitude)})
+        for item, longitude in zip(candidates, (139, 139.01, 139.08, 139.30))
+    ]
+    tool = AsyncMock()
+
+    async def route(arguments):
+        mode = arguments["route_mode"]
+        if mode == "transit":
+            assert arguments["city"] == arguments["destination_city"] == requirements.destination
+            if arguments["origin"] == "139.08,35.0" and arguments["destination"] == "139.01,35.0":
+                return json.dumps({"ok": True, "data": {"transits": []}})
+            return json.dumps({"ok": True, "data": {"route": {"transits": [{"duration": "1200"}]}}})
+        seconds = 600 if mode == "walking" else 1800
+        return json.dumps({"ok": True, "data": {"paths": [{"duration": str(seconds)}]}})
+
+    tool.ainvoke.side_effect = route
+    matrix = asyncio.run(GaodeTripData(tool, concurrency=2).matrix(requirements.destination, places))
+    assert matrix.is_complete
+    edges = {(edge.from_id, edge.to_id): edge for edge in matrix.entries}
+    assert edges[places[2].id, places[1].id].mode is TransportMode.DRIVE
+
+    draft = ItineraryDraft(days=[DayPlan(day_index=1, attraction_ids=[item.id for item in places])])
+    itinerary = build_itinerary(requirements, draft, places, matrix, require_routes=True)
+    transfers = [item.transport_from_previous for item in itinerary.days[0].items[1:]]
+    assert [(leg.mode, leg.duration_minutes) for leg in transfers] == [
+        (TransportMode.WALK, 10),
+        (TransportMode.TRANSIT, 20),
+        (TransportMode.DRIVE, 30),
     ]
 
 

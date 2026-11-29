@@ -3,6 +3,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from langchain_core.messages import ToolMessage
+
 from backend.graph.hotel_workflow import _hotels_from_messages
 from backend.graph.restaurant_workflow import _restaurants_from_messages
 from backend.tools.mcp.gaode_mcp_tools import GaodeMcpClient, create_gaode_mcp_tool
@@ -81,3 +83,32 @@ def test_compact_poi_messages_keep_all_candidates_for_finalize() -> None:
         await check("restaurant", "050100", _restaurants_from_messages)
 
     asyncio.run(run())
+
+
+def test_restaurants_are_selected_round_robin_across_areas() -> None:
+    def search(area, lng, rows):
+        return ToolMessage(
+            name="gaode_mcp", tool_call_id=f"call-{lng}", content="",
+            artifact={
+                "ok": True, "action": "around_search", "poi_kind": "restaurant", "keywords": "火锅",
+                "center": {"latitude": 30.66, "longitude": lng},
+                "items": [
+                    {
+                        "id": poi_id, "name": poi_id, "business_area": area, "rating": rating,
+                        "distance_meters": distance, "location": {"lng": lng, "lat": 30.66},
+                    }
+                    for poi_id, rating, distance in rows
+                ],
+            },
+        )
+
+    results = _restaurants_from_messages([
+        search("太古里", 104.08, [
+            ("a3", 5, 300), ("a1", 5, 100), ("a2", 5, 200), ("a4", 4.9, 100), ("a5", 4.8, 100),
+        ]),
+        search("玉林", 104.06, [("b2", 4.8, 20), ("b1", 4.9, 100)]),
+        search(None, 104.05, [("a1", 5, 20), ("c2", 4.4, 20), ("c1", 4.7, 100)]),
+    ], city="成都")
+
+    assert [item.id for item in results] == ["a1", "b1", "c1", "a2", "b2"]
+    assert all(item.cuisines == ["火锅"] for item in results)

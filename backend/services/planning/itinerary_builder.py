@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, time, timedelta
 
 from backend.schemas.attraction import Attraction, AttractionCategory
-from backend.schemas.common import DataStatus, Provenance
+from backend.schemas.common import DataStatus, Provenance, TransportMode
 from backend.schemas.itinerary import (
     Itinerary,
     ItineraryDay,
@@ -115,7 +115,7 @@ def build_day(
             transport 的 provenance 用
             Provenance(source="estimated:fallback", status=DataStatus.ESTIMATED)，
             并 append 一条 warning（不要静默补数字）
-          - 构造 TransportLeg(mode=matrix.mode, duration_minutes=transfer,
+          - 构造 TransportLeg(mode=entry.mode, duration_minutes=transfer,
             distance_meters=entry.distance_meters if entry else None,
             provenance=...)
        c. start = cursor + transfer（第一项 transfer=0）
@@ -146,6 +146,7 @@ def build_day(
     warnings: list[str] = []
     cursor = _to_minutes(DAY_START)
     previous_id: str | None = None
+    estimated_mode = matrix.mode or TransportMode.WALK
     lunch_pending = restaurant is not None
     evening = set(evening_attraction_ids)
     for attraction_id in attraction_ids:
@@ -193,7 +194,7 @@ def build_day(
                 distance = entry.distance_meters
 
             transport = TransportLeg(
-                mode=matrix.mode,
+                mode=entry.mode if entry is not None else estimated_mode,
                 duration_minutes=transfer,
                 distance_meters=distance,
                 provenance=provenance,
@@ -261,7 +262,7 @@ def build_day(
                         restaurant,
                         seq=len(items) + 1,
                         start_minutes=cursor + LUNCH_TRANSFER_MINUTES,
-                        mode=matrix.mode,
+                        mode=estimated_mode,
                     )
                 )
                 cursor = lunch_end
@@ -281,7 +282,7 @@ def build_day(
                     restaurant,
                     seq=len(items) + 1,
                     start_minutes=cursor + LUNCH_TRANSFER_MINUTES,
-                    mode=matrix.mode,
+                    mode=estimated_mode,
                 )
             )
             cursor = lunch_end

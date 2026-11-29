@@ -853,6 +853,7 @@ async def _around_response(
                 "coord_type": "gcj02",
             },
             "radius_meters": request.radius,
+            "keywords": request.keywords or _DEFAULT_KEYWORDS.get(request.poi_kind),
             "total": len(items),
             "items": items,
             "source": "amap_mcp",
@@ -902,6 +903,7 @@ def create_gaode_mcp_tool(
     settings: Settings | None = None,
     default_city: str | None = None,
     compact_poi_results: bool = False,
+    restaurant_limit: int | None = None,
 ) -> BaseTool:
     """构建唯一的 gaode_mcp 工具。
 
@@ -938,6 +940,8 @@ def create_gaode_mcp_tool(
         origin_name: str | None = None,
         destination_name: str | None = None,
     ) -> str:
+        if restaurant_limit is not None and action == "around_search" and poi_kind == "restaurant":
+            limit = min(limit, restaurant_limit)
         request = GaodeMcpInput(
             action=action,
             poi_kind=poi_kind,
@@ -1057,11 +1061,12 @@ def create_gaode_mcp_tools(
     settings: Settings | None = None,
     default_city: str | None = None,
     compact_poi_results: bool = False,
+    restaurant_limit: int | None = None,
 ) -> list[BaseTool]:
     """registry 入口：与其他分组保持「工厂返回列表」的形状。"""
     return [create_gaode_mcp_tool(
         caller=caller, settings=settings, default_city=default_city,
-        compact_poi_results=compact_poi_results,
+        compact_poi_results=compact_poi_results, restaurant_limit=restaurant_limit,
     )]
 
 

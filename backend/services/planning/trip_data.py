@@ -16,7 +16,16 @@ from backend.schemas.restaurant import Restaurant
 from backend.schemas.route import RouteMatrix, RouteMatrixEntry
 from backend.schemas.weather import DailyWeather, WeatherCondition, WeatherForecast
 from backend.services.places.restaurant_assembly import restaurant_from_summary
-from backend.tools.mcp.gaode_mcp_tools import RestaurantSummary
+from backend.tools.mcp.gaode_mcp_tools import RestaurantSummary, haversine_meters
+
+
+WALK_LIMIT_METERS = 2_000
+TRANSIT_LIMIT_METERS = 15_000
+ROUTE_MODES = {
+    TransportMode.WALK: "walking",
+    TransportMode.TRANSIT: "transit",
+    TransportMode.DRIVE: "driving",
+}
 
 
 class GaodeTripData:
@@ -38,11 +47,11 @@ class GaodeTripData:
         return data if isinstance(data, dict) else {}
 
     async def nearby_restaurants(
-        self, city: str, point: GeoPoint, *, keywords: str
+        self, city: str, point: GeoPoint, *, keywords: str, limit: int
     ) -> list[Restaurant]:
         payload = await self._invoke(
             action="around_search", poi_kind="restaurant", keywords=keywords,
-            longitude=point.lng, latitude=point.lat, radius=1800, limit=12,
+            longitude=point.lng, latitude=point.lat, radius=1800, limit=limit,
         )
         restaurants = []
         for row in payload.get("items") or []:
@@ -50,25 +59,33 @@ class GaodeTripData:
                 summary = RestaurantSummary.model_validate(row)
             except ValidationError:
                 continue
-            restaurant = restaurant_from_summary(summary, city=city)
+            restaurant = restaurant_from_summary(summary, city=city, keyword=keywords)
             if restaurant is not None:
                 restaurants.append(restaurant)
         return restaurants
 
     async def walking_leg(self, origin: GeoPoint, destination: GeoPoint) -> TransportLeg | None:
+        return await self._route_leg(origin, destination, TransportMode.WALK)
+
+    async def _route_leg(
+        self, origin: GeoPoint, destination: GeoPoint, mode: TransportMode, *, city: str | None = None
+    ) -> TransportLeg | None:
+        transit = mode is TransportMode.TRANSIT
+        cities = {"city": city, "destination_city": city} if transit else {}
         data = await self._query(
             action="route",
-            route_mode="walking",
+            route_mode=ROUTE_MODES[mode],
             origin=f"{origin.lng},{origin.lat}",
             destination=f"{destination.lng},{destination.lat}",
+            **cities,
         )
         route = data.get("route") or data
-        for path in route.get("paths") or []:
+        for path in route.get("transits" if transit else "paths") or []:
             try:
                 seconds = float(path["duration"])
                 distance = path.get("distance")
                 return TransportLeg(
-                    mode=TransportMode.WALK,
+                    mode=mode,
                     duration_minutes=ceil(seconds / 60),
                     distance_meters=int(distance) if distance not in (None, "") else None,
                     provenance=self._provenance,
@@ -77,13 +94,27 @@ class GaodeTripData:
                 continue
         return None
 
+    async def _attraction_leg(self, city: str, origin: GeoPoint, destination: GeoPoint) -> TransportLeg | None:
+        distance = haversine_meters(origin, destination)
+        if distance <= WALK_LIMIT_METERS:
+            return await self.walking_leg(origin, destination)
+        if distance <= TRANSIT_LIMIT_METERS:
+            modes = (TransportMode.TRANSIT, TransportMode.DRIVE)
+        else:
+            modes = (TransportMode.DRIVE, TransportMode.TRANSIT)
+        for mode in modes:
+            leg = await self._route_leg(origin, destination, mode, city=city)
+            if leg is not None:
+                return leg
+        return None
+
     async def matrix(self, city: str, attractions: list[Attraction]) -> RouteMatrix:
         located = [(item.id, item.location) for item in attractions if item.location is not None]
 
         async def entry(left: tuple[str, GeoPoint], right: tuple[str, GeoPoint]):
             origin_id, origin = left
             destination_id, destination = right
-            leg = await self.walking_leg(origin, destination)
+            leg = await self._attraction_leg(city, origin, destination)
             if leg is None:
                 return None
             return RouteMatrixEntry(
@@ -95,7 +126,7 @@ class GaodeTripData:
         )
         return RouteMatrix(
             city=city,
-            mode=TransportMode.WALK,
+            mode=None,
             attraction_ids=[item.id for item in attractions],
             entries=[item for item in entries if item is not None],
         )

@@ -47,7 +47,7 @@ from backend.schemas.weather import WeatherForecast
 from backend.services.conversation.context_compact import LEAD_CONTEXT_BUDGET, CompactState, ContextCompactor
 from backend.services.conversation.conversation_store import ContextStorageError, ItineraryRunArchive
 from backend.services.planning.itinerary_builder import build_itinerary
-from backend.services.planning.meal_planning import add_breakfast_and_dinner
+from backend.services.planning.meal_planning import add_breakfasts
 from backend.services.planning.trip_data import GaodeTripData
 from backend.services.conversation.travel_memory import remember_travel_preferences
 from backend.tools.registry import ToolContext, get_profile_tools
@@ -61,6 +61,8 @@ MAX_SECONDS = 600
 
 _SYSTEM = """你是旅行规划主 Agent。根据用户需求和工具回执自行决定派工、并行、补查与组装。
 只派发实际需要的任务。餐厅、酒店、天气和门票可按用户要求和可用数据取舍。
+餐厅任务按目的地城市派发，首次派发和补查都省略 instruction；需要指定餐别、人均预算或候选数量时使用 inputs.restaurant。
+餐厅队友负责独立的美食检索。行程只安排早餐，组装时会自动搜索当天首个景点附近，不依赖餐厅队友回执。
 用户要求比价或查询城际交通时，按需派 train_ticket 和 flight_ticket。可以同时查询两种票价。
 查询去程时沿用行程中的 origin。用户另指定车站、机场或返程路线时，查询中明确传入对应的 origin。
 使用明确的目的地和出发日期。机票用能确认对应用户出发地的机场代码，保留往返和直飞等条件。
@@ -206,7 +208,18 @@ class ItinerarySession:
         if role == "attraction":
             return attraction_request(self.trip, self.team.run_id), []
         if role == "restaurant":
-            return RestaurantRequest(**base, notes=self.trip.notes), []
+            assignment = inputs.restaurant
+            if assignment is None:
+                return RestaurantRequest(**base, notes=self.trip.notes), []
+            requirements = []
+            if assignment.meals:
+                requirements.append(f"需要覆盖的餐别：{'、'.join(assignment.meals)}")
+            if assignment.candidate_count is not None:
+                requirements.append(f"候选门店目标：{assignment.candidate_count} 家")
+            return RestaurantRequest(
+                **base, notes=self.trip.notes, budget=assignment.budget,
+                follow_up="\n".join(requirements) or None,
+            ), []
         if role == "train_ticket":
             query = inputs.train_query
             if query is None:
@@ -260,9 +273,14 @@ class ItinerarySession:
             raise ToolException("该角色已启动，请用 send_message 向已有队友追加任务")
         if role is None:
             raise ToolException("请提供有效的队友角色或队友 ID")
+        if role == "restaurant" and instruction.strip():
+            raise ToolException("餐厅任务按城市检索，请省略 instruction；餐别、人均预算和候选数量请用 inputs.restaurant")
+        if teammate_id and role != "restaurant" and not instruction:
+            raise ToolException("该队友的补派任务需要 instruction")
         inputs = inputs or AssignmentInputs()
         request, warnings = self._assignment(role, inputs)
-        request = request.model_copy(update={"follow_up": instruction.strip() or None})
+        if role != "restaurant":
+            request = request.model_copy(update={"follow_up": instruction.strip() or None})
         key = _transport_key(request) if isinstance(request, (TrainTicketRequest, FlightTicketRequest)) else None
         if key is not None and (existing := self.transport_jobs.get(key)) is not None:
             return {"teammate_id": existing.teammate_id, "request_id": existing.request.request_id,
@@ -375,8 +393,7 @@ class ItinerarySession:
         except ValidationError as exc:
             raise ToolException("排程生成的时间轴未通过校验，请让排程队友调整") from exc
         if include_meals:
-            candidates = [*selection.reclassified_restaurants, *(restaurants.data.restaurants if restaurants and restaurants.data else [])]
-            await add_breakfast_and_dinner(itinerary, selection.attractions, candidates, self.data)
+            await add_breakfasts(itinerary, selection.attractions, self.data)
         if hotels and hotels.data:
             attach_hotels(itinerary, selection.attractions, hotels.data)
         for receipt in (plan, self._receipt(routes.selection_request_id, "attraction"), restaurants, hotels):

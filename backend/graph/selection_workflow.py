@@ -57,7 +57,6 @@ from backend.graph.selection_state import AttractionSelectionState
 from backend.schemas.agent_protocol import AgentIssue
 from backend.schemas.attraction import Attraction, AttractionCategory
 from backend.schemas.ranking import AttractionRanking, RankingItem
-from backend.schemas.restaurant import Restaurant
 from backend.services.places.attraction_assembly import (
     AttractionAssembler,
     create_attraction_assembler,
@@ -224,7 +223,6 @@ def create_finalize_node(
             warnings.append("Agent 没有调用 rank_attraction_pool，没有可用的排序结果")
 
         attractions: list[Attraction] = []
-        restaurants: list[Restaurant] = []
         if ranking is not None:
             if assembler is None:
                 warnings.append(
@@ -237,7 +235,6 @@ def create_finalize_node(
                     start_date=start_date,
                 )
                 attractions = assembled.attractions
-                restaurants = assembled.restaurants
                 warnings.extend(assembled.warnings)
 
         return {
@@ -245,7 +242,6 @@ def create_finalize_node(
             "attractions": [
                 attraction.model_dump(mode="json") for attraction in attractions
             ],
-            "restaurants": [restaurant.model_dump(mode="json") for restaurant in restaurants],
             "selection_summary": _last_ai_summary(messages),
             "warnings": warnings,
         }
@@ -320,7 +316,6 @@ class SelectionOutcome:
     # 入选景点已写入 store 时给出 id，可凭它取回 Attraction + 排序理由
     selection_id: str | None = None
     warnings: list[str] = field(default_factory=list)
-    restaurants: list[Restaurant] = field(default_factory=list)
     issues: list[AgentIssue] = field(default_factory=list)
 
 
@@ -466,9 +461,6 @@ async def run_attraction_selection(
         selection_id=selection_id,
         warnings=warnings,
         issues=issues,
-        restaurants=[
-            Restaurant.model_validate(item) for item in final_state.get("restaurants", [])
-        ],
     )
 
 

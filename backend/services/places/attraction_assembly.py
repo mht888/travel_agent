@@ -18,10 +18,8 @@ from backend.config import Settings, get_settings
 from backend.schemas.attraction import Attraction, default_duration_minutes
 from backend.schemas.common import DataStatus, GeoPoint, Provenance
 from backend.schemas.ranking import RankingItem
-from backend.schemas.restaurant import Restaurant
-from backend.services.places.restaurant_assembly import restaurant_from_summary
 from backend.tools.mcp.gaode_mcp_tools import (
-    McpToolCaller, build_poi_detail_summary, get_gaode_mcp_client, parse_geocode_location,
+    McpToolCaller, get_gaode_mcp_client, parse_geocode_location,
 )
 
 logger = logging.getLogger("backend.graph.itinerary_workflow.poi_matching")
@@ -59,7 +57,6 @@ class _PoiMatches(BaseModel):
 class AttractionAssemblyOutcome:
     attractions: list[Attraction]
     warnings: list[str]
-    restaurants: list[Restaurant]
 
 
 def _is_closed(candidate: dict, detail: dict, start_date: date | None) -> bool:
@@ -198,15 +195,16 @@ class AttractionAssembler:
 
         async def locate(
             item: RankingItem, pool: dict[str, dict],
-        ) -> tuple[GeoPoint | None, str, bool, Restaurant | None]:
+        ) -> tuple[GeoPoint | None, str, bool]:
             match = selections.get(item.id)
             point = None
             excluded = False
-            restaurant = None
-            if not pool:
-                status = "高德同城搜索没有候选"
-            elif item.id in duplicates:
+            if item.id in duplicates:
                 status = "模型重复返回了匹配结果"
+            elif match is not None and match.place_kind == "restaurant":
+                excluded, status = True, "属于餐厅，已排除"
+            elif not pool:
+                status = "高德同城搜索没有候选"
             elif match is None:
                 status = "模型没有返回匹配结果"
             elif match.poi_id is None:
@@ -221,17 +219,10 @@ class AttractionAssembler:
                     primary_typecode = str(
                         detail.get("typecode") or candidate.get("typecode") or ""
                     ).split("|", 1)[0].strip()
-                    restaurant_kind = primary_typecode.startswith("05") or (
-                        not primary_typecode.startswith("11") and match.place_kind == "restaurant"
-                    )
                     if _is_closed(candidate, detail, start_date):
                         excluded, status = True, "高德标记为暂停开放或停业，已排除"
-                    elif restaurant_kind:
-                        excluded = True
-                        summary = build_poi_detail_summary({**candidate, "id": match.poi_id}, detail)
-                        if summary is not None:
-                            restaurant = restaurant_from_summary(summary, city=city, source="gaode:mcp_poi")
-                        status = "已转入餐厅候选" if restaurant else "属于具体餐厅，缺少餐厅坐标，已排除"
+                    elif primary_typecode.startswith("05"):
+                        excluded, status = True, "属于餐厅，已排除"
                     elif match.place_kind == "unknown":
                         excluded, status = True, "模型未确认地点类型，已排除"
                     else:
@@ -248,15 +239,11 @@ class AttractionAssembler:
                     "reason": match.reason if match else None, "status": status,
                 }, ensure_ascii=False),
             )
-            return point, status, excluded, restaurant
+            return point, status, excluded
 
         locations = await asyncio.gather(*(locate(item, pool) for item, pool in zip(named, pools)))
         attractions = []
-        restaurants = {}
-        for item, (point, status, excluded, restaurant) in zip(named, locations):
-            if restaurant is not None:
-                restaurants.setdefault(restaurant.id, restaurant)
-                continue
+        for item, (point, status, excluded) in zip(named, locations):
             if excluded:
                 warnings.append(f"「{item.name.strip()}」{status}")
                 continue
@@ -275,7 +262,7 @@ class AttractionAssembler:
                     status=DataStatus.ESTIMATED,
                 ),
             ))
-        return AttractionAssemblyOutcome(attractions, warnings, list(restaurants.values()))
+        return AttractionAssemblyOutcome(attractions, warnings)
 
 
 def create_attraction_assembler(*, settings: Settings | None = None) -> AttractionAssembler | None:
